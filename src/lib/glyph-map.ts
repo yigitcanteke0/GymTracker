@@ -15,7 +15,7 @@ export function exerciseGlyph(
   const eq = (equipment ?? '').toLowerCase()
 
   // Triceps
-  if (n.includes('tricep') || n.includes('skull') || n.includes('pushdown') || n.includes('kickback')) return 'tricep'
+  if (n.includes('tricep') || n.includes('skull') || n.includes('pushdown') || n.includes('kickback') || n.includes('rope ext')) return 'tricep'
   // Hammer curl specifically before plain curl
   if (n.includes('hammer')) return 'hammer'
   // Curls
@@ -27,7 +27,7 @@ export function exerciseGlyph(
   if (n.includes('decline') || n.includes('bench') || (n.includes('press') && eq === 'barbell' && n.includes('flat'))) return 'bench'
   if (n.includes('flat') && n.includes('press')) return 'bench'
   if (n.includes('db') && n.includes('press') && !n.includes('shoulder')) return 'incline'
-  if (n.includes('dip')) return 'bench'
+  if (n.includes('dip') || n.includes('chest press')) return 'bench'
   // Chest fly / pec
   if (n.includes('fly') || n.includes('pec') || n.includes('cable fly')) return 'cablefly'
   // Pull-up

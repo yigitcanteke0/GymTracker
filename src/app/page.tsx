@@ -22,6 +22,9 @@ import { workoutMuscleGlyph } from '@/lib/glyph-map'
 import { getOrAutoCloseActiveWorkout } from '@/lib/active-workout'
 import { ActiveWorkoutBanner } from '@/components/workout/active-workout-banner'
 import { PrefetchLink } from '@/components/ui/prefetch-link'
+import { ProgramStartCard } from '@/components/workout/program-start-card'
+import { istanbulWeekday, istanbulWeekStart, pickDay } from '@/lib/program'
+import type { Program } from '@/types'
 
 export const dynamic = 'force-dynamic'
 
@@ -40,7 +43,7 @@ export default async function DashboardPage() {
   // Hafta seti sorgusu weight_unit kolonuna referans verir; migration
   // çalıştırılmamışsa fallback ile kolonsuz sürümü dener.
   const sevenDaysAgo = new Date(Date.now() - 7 * 86400000).toISOString()
-  const [activeWorkout, recentResult, weekSets] = await Promise.all([
+  const [activeWorkout, recentResult, weekSets, programResult] = await Promise.all([
     getOrAutoCloseActiveWorkout(supabase, user.id),
     supabase
       .from('workouts')
@@ -65,9 +68,18 @@ export default async function DashboardPage() {
           .select('weight_kg, reps, workout:workouts!inner(started_at, user_id)')
           .gte('workout.started_at', sevenDaysAgo)
     ),
+    supabase.from('programs').select('*').eq('is_active', true).maybeSingle(),
   ])
 
   const recentRaw = recentResult.data
+
+  const program = programResult.data as Program | null
+  const weekday = istanbulWeekday()
+  const weekStart = istanbulWeekStart()
+  const doneDayIds = (recentRaw ?? [])
+    .filter(w => w.program_day_id && new Date(w.started_at).getTime() >= weekStart)
+    .map(w => w.program_day_id as string)
+  const programDay = program ? pickDay(program.days, weekday, new Set(doneDayIds)) : null
 
   // Aktif set sayısı + recent set sayıları → tek istek olarak paralel batch
   const recentIds = recentRaw?.map(w => w.id) ?? []
@@ -120,10 +132,14 @@ export default async function DashboardPage() {
   const weekWorkoutCount = weekWorkoutDates.size
 
   const now = new Date()
-  const dayName = new Intl.DateTimeFormat('tr-TR', { weekday: 'long' }).format(now)
+  const dayName = new Intl.DateTimeFormat('tr-TR', {
+    weekday: 'long',
+    timeZone: 'Europe/Istanbul',
+  }).format(now)
   const dayNumber = new Intl.DateTimeFormat('tr-TR', {
     day: 'numeric',
     month: 'short',
+    timeZone: 'Europe/Istanbul',
   }).format(now)
   const greeting = `${dayName.charAt(0).toUpperCase() + dayName.slice(1)} · ${dayNumber}`
 
@@ -223,6 +239,13 @@ export default async function DashboardPage() {
           workoutName={activeWorkout.name}
           startedAt={activeWorkout.started_at}
           setCount={activeSetCount}
+        />
+      ) : program && programDay ? (
+        <ProgramStartCard
+          days={program.days}
+          initialDayId={programDay.id}
+          weekday={weekday}
+          doneIds={doneDayIds}
         />
       ) : (
         <Link

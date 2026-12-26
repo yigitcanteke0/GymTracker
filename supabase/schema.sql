@@ -194,3 +194,7 @@ INSERT INTO exercises (user_id, name, muscle_group_id, equipment, icon) VALUES
   (NULL, 'Hack Squat',          (SELECT id FROM mg), 'machine',  '⚙️'),
   (NULL, 'Lunges',              (SELECT id FROM mg), 'dumbbell', '🦵'),
   (NULL, 'Calf Raise',          (SELECT id FROM mg), 'machine',  '⚙️');
+
+-- ============================================================
+-- PROGRAMLAR: ayrıca supabase/migrations/002-programs.sql dosyasını çalıştır
+-- ============================================================

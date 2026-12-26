@@ -1,12 +1,13 @@
 'use client'
 
-import { Plus, Check, X } from 'lucide-react'
+import { Plus, Check, X, ArrowLeftRight, Link2 } from 'lucide-react'
 import { ActiveExercise, MuscleGroup } from '@/types'
 import type { PreviousSet } from '@/lib/last-performance'
 import { Card } from '@/components/ui/card'
 import { Eyebrow } from '@/components/ui/eyebrow'
 import { GlyphTile } from '@/components/glyphs/glyph'
 import { exerciseGlyph } from '@/lib/glyph-map'
+import { formatReps, formatTarget } from '@/lib/program'
 import { cn } from '@/lib/utils'
 
 const RIR_COLORS = [
@@ -29,6 +30,10 @@ interface ExerciseCardProps {
   /** Bir seti listeden + (varsa) DB'den kaldırır. Set tamamlanmış olsa bile. */
   onDeleteSet?: (setIdx: number) => void
   onRemove?: () => void
+  /** Program satırına dokununca o harekete geç. */
+  onActivate?: () => void
+  /** Programdaki hareketi sadece bu antrenman için değiştir. */
+  onReplace?: () => void
 }
 
 /**
@@ -45,8 +50,10 @@ export function ExerciseCard({
   onAddSet,
   onDeleteSet,
   onRemove,
+  onActivate,
+  onReplace,
 }: ExerciseCardProps) {
-  const { exercise, sets } = exerciseGroup
+  const { exercise, sets, target } = exerciseGroup
   const mg = exercise.muscle_group as MuscleGroup | undefined
   const done = sets.filter(s => s.completed).length
   const total = sets.length
@@ -55,6 +62,44 @@ export function ExerciseCard({
   const ringDash = total > 0 ? (done / total) * (2 * Math.PI * 14) : 0
   const hasPrev = !!previousSets && previousSets.length > 0
   const maxRows = Math.max(sets.length, previousSets?.length ?? 0)
+
+  // Programda sırası gelmeyen hareketler tek satır: gün bir bakışta görünsün
+  if (target && !isCurrent) {
+    const complete = done === total
+    return (
+      <button
+        onClick={onActivate}
+        className={cn(
+          'w-full min-h-[56px] px-3 py-2 rounded-[14px] flex items-center gap-3 text-left bg-surface-dim shadow-[inset_0_0_0_0.5px_var(--color-border)] transition-transform active:scale-[0.99]',
+          complete && 'opacity-60'
+        )}
+      >
+        <GlyphTile name={glyph} size={34} />
+        <span className="flex-1 min-w-0">
+          <span className="block text-[14px] font-semibold text-fg tracking-[-0.01em] truncate">
+            {exercise.name}
+          </span>
+          <span className="flex items-center gap-1.5 text-[12px] text-fg-tertiary tnum mt-px">
+            {formatTarget(target)}
+            {target.superset_with_next && (
+              <span className="inline-flex items-center gap-1 text-accent-300">
+                <Link2 size={11} /> Süper set
+              </span>
+            )}
+          </span>
+        </span>
+        {complete ? (
+          <span className="w-6 h-6 rounded-full bg-success text-white flex items-center justify-center shrink-0">
+            <Check size={13} strokeWidth={3} aria-label="Tamamlandı" />
+          </span>
+        ) : (
+          <span className="text-[12px] font-bold text-fg-secondary tnum shrink-0">
+            {done}/{total}
+          </span>
+        )}
+      </button>
+    )
+  }
 
   return (
     <Card
@@ -74,7 +119,16 @@ export function ExerciseCard({
             {exercise.name}
           </div>
           <div className="text-[11.5px] text-fg-tertiary mt-px">
-            {mg?.name ?? ''} · {exercise.equipment}
+            {target ? (
+              <span className="text-[12.5px] font-semibold text-accent-300 tnum">
+                {formatTarget(target)}
+                {target.superset_with_next && ' · Süper set'}
+              </span>
+            ) : (
+              <>
+                {mg?.name ?? ''} · {exercise.equipment}
+              </>
+            )}
           </div>
         </div>
         {/* Progress ring */}
@@ -205,7 +259,9 @@ export function ExerciseCard({
                         )}
                       </>
                     ) : (
-                      <span className="text-fg-quaternary text-[11px]">— · —</span>
+                      <span className="text-fg-tertiary text-[11px]">
+                        {target ? `${formatReps(target)} tekrar` : '— · —'}
+                      </span>
                     )}
                   </div>
 
@@ -230,13 +286,24 @@ export function ExerciseCard({
       </div>
 
       {/* Add set — full width below the split */}
+      <div className="flex gap-2">
       <button
         onClick={onAddSet}
-        className="mt-2.5 h-8 w-full bg-transparent text-fg-tertiary text-[12px] font-semibold rounded-[10px] inline-flex items-center justify-center gap-1 shadow-[inset_0_0_0_0.5px_var(--color-border)] hover:text-fg-secondary transition-colors"
+        className="mt-2.5 h-9 flex-1 bg-transparent text-fg-tertiary text-[12px] font-semibold rounded-[10px] inline-flex items-center justify-center gap-1 shadow-[inset_0_0_0_0.5px_var(--color-border)] hover:text-fg-secondary transition-colors"
       >
         <Plus size={13} strokeWidth={2.5} />
         Set Ekle
       </button>
+      {onReplace && (
+        <button
+          onClick={onReplace}
+          className="mt-2.5 h-9 flex-1 bg-transparent text-fg-tertiary text-[12px] font-semibold rounded-[10px] inline-flex items-center justify-center gap-1.5 shadow-[inset_0_0_0_0.5px_var(--color-border)] hover:text-fg-secondary transition-colors"
+        >
+          <ArrowLeftRight size={12} strokeWidth={2.5} />
+          Hareketi Değiştir
+        </button>
+      )}
+      </div>
 
       {onRemove && (
         <button

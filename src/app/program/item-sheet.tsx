@@ -1,0 +1,145 @@
+'use client'
+
+import { ArrowDown, ArrowLeftRight, ArrowUp, Link2, Trash2 } from 'lucide-react'
+import type { ProgramExercise } from '@/types'
+import { formatRir } from '@/lib/program'
+import { Button } from '@/components/ui/button'
+import { Chip } from '@/components/ui/chip'
+import { Sheet } from '@/components/ui/sheet'
+import { Stepper } from '@/components/ui/stepper'
+import { cn } from '@/lib/utils'
+
+const RIR_OPTIONS: [number | null, number | null][] = [
+  [null, null],
+  [0, 0],
+  [0, 1],
+  [1, 1],
+  [1, 2],
+  [2, 2],
+  [2, 3],
+  [3, 3],
+]
+
+interface ItemSheetProps {
+  item: ProgramExercise
+  name: string
+  isFirst: boolean
+  isLast: boolean
+  onChange: (patch: Partial<ProgramExercise>) => void
+  onMove: (delta: number) => void
+  onReplace: () => void
+  onDelete: () => void
+  onClose: () => void
+}
+
+export function ItemSheet({
+  item,
+  name,
+  isFirst,
+  isLast,
+  onChange,
+  onMove,
+  onReplace,
+  onDelete,
+  onClose,
+}: ItemSheetProps) {
+  return (
+    <Sheet title={name} onClose={onClose}>
+      <div className="grid grid-cols-2 gap-x-2 gap-y-3">
+        <Field label="Set">
+          <Stepper
+            value={item.sets}
+            min={1}
+            max={20}
+            onChange={v => onChange({ sets: Math.round(v) })}
+          />
+        </Field>
+        <Field label="Isınma seti">
+          <Stepper
+            value={item.warmup_sets}
+            max={10}
+            onChange={v => onChange({ warmup_sets: Math.round(v) })}
+          />
+        </Field>
+        <Field label="En az tekrar">
+          <Stepper
+            value={item.reps_min}
+            min={1}
+            max={100}
+            onChange={v => {
+              const n = Math.round(v)
+              onChange({ reps_min: n, reps_max: Math.max(n, item.reps_max) })
+            }}
+          />
+        </Field>
+        <Field label="En çok tekrar">
+          <Stepper
+            value={item.reps_max}
+            min={1}
+            max={100}
+            onChange={v => {
+              const n = Math.round(v)
+              onChange({ reps_max: n, reps_min: Math.min(n, item.reps_min) })
+            }}
+          />
+        </Field>
+      </div>
+
+      <Field label="RIR hedefi">
+        <div className="flex flex-wrap gap-1.5">
+          {RIR_OPTIONS.map(([lo, hi]) => (
+            <Chip
+              key={`${lo}-${hi}`}
+              active={item.rir_min === lo && item.rir_max === hi}
+              onClick={() => onChange({ rir_min: lo, rir_max: hi })}
+              className="h-10"
+            >
+              {formatRir({ rir_min: lo, rir_max: hi }) || 'Yok'}
+            </Chip>
+          ))}
+        </div>
+      </Field>
+
+      {!isLast && (
+        <button
+          onClick={() => onChange({ superset_with_next: !item.superset_with_next })}
+          aria-pressed={item.superset_with_next}
+          className={cn(
+            'min-h-[48px] px-4 rounded-[14px] flex items-center gap-2.5 text-[14px] font-semibold text-left transition-colors',
+            item.superset_with_next
+              ? 'bg-accent-600 text-white'
+              : 'bg-surface-3 text-fg-secondary'
+          )}
+        >
+          <Link2 size={16} />
+          <span className="flex-1">Alttaki hareketle süper set</span>
+          <span>{item.superset_with_next ? 'Açık' : 'Kapalı'}</span>
+        </button>
+      )}
+
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="secondary" disabled={isFirst} onClick={() => onMove(-1)}>
+          <ArrowUp size={16} /> Yukarı
+        </Button>
+        <Button variant="secondary" disabled={isLast} onClick={() => onMove(1)}>
+          <ArrowDown size={16} /> Aşağı
+        </Button>
+        <Button variant="secondary" onClick={onReplace}>
+          <ArrowLeftRight size={15} /> Değiştir
+        </Button>
+        <Button variant="secondary" className="text-red-400" onClick={onDelete}>
+          <Trash2 size={15} /> Kaldır
+        </Button>
+      </div>
+    </Sheet>
+  )
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-[13px] font-semibold text-fg-tertiary">{label}</span>
+      {children}
+    </div>
+  )
+}

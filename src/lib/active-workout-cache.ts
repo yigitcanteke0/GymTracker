@@ -23,6 +23,8 @@ export interface ActiveWorkoutSnapshot {
   workoutName: string
   startedAt: string
   exercises: ActiveExercise[]
+  programId?: string | null
+  programDayId?: string | null
   /** Timestamp when this snapshot was last written (ms epoch). */
   savedAt: number
   /** Auth user this snapshot belongs to — guard against cross-account replay. */

@@ -7,6 +7,7 @@ import { Eyebrow } from '@/components/ui/eyebrow'
 import { Button } from '@/components/ui/button'
 import { Stepper } from '@/components/ui/stepper'
 import { RirRail } from '@/components/ui/rir-rail'
+import { formatReps, formatRir } from '@/lib/program'
 import { cn } from '@/lib/utils'
 
 interface SetComposerProps {
@@ -18,6 +19,7 @@ interface SetComposerProps {
   onSkipRest: () => void
   onUpdate: (patch: Partial<ActiveSet>) => void
   onComplete: () => void
+  onWarmup?: (done: number) => void
 }
 
 /**
@@ -34,11 +36,15 @@ export function SetComposer({
   onSkipRest,
   onUpdate,
   onComplete,
+  onWarmup,
 }: SetComposerProps) {
   const set = exerciseGroup.sets[setIdx]
   if (!set) return null
 
   const prev = previousSets?.[setIdx] ?? null
+  const { target, warmups_done = 0 } = exerciseGroup
+  const showWarmup =
+    !!target && target.warmup_sets > 0 && !exerciseGroup.sets.some(s => s.completed)
 
   return (
     <div
@@ -60,8 +66,67 @@ export function SetComposer({
       )}
 
       <div className="relative px-3 pt-2.5 flex flex-col gap-2 pb-[calc(env(safe-area-inset-bottom,0px)+0.875rem)]">
-        {/* Top strip: rest timer OR set context */}
-        {resting ? (
+        {/* Top strip: program hedefi, rest timer OR set context */}
+        {target ? (
+          <div className="px-1 flex flex-col gap-2">
+            <div className="flex items-center gap-3">
+              <div className="flex-1 min-w-0">
+                <div className="text-[16px] leading-snug font-semibold text-fg tracking-[-0.01em] line-clamp-2">
+                  {exerciseGroup.exercise.name}
+                </div>
+                <div className="mt-0.5 text-[13px] font-semibold text-accent-300 tnum truncate">
+                  Set {setIdx + 1}/{exerciseGroup.sets.length} · {formatReps(target)} tekrar
+                  {formatRir(target) && ` · ${formatRir(target)}`}
+                </div>
+              </div>
+              {resting ? (
+                <button
+                  onClick={onSkipRest}
+                  aria-label="Dinlenmeyi atla"
+                  className="shrink-0 h-11 px-3 rounded-[14px] bg-surface-2 shadow-[inset_0_0_0_0.5px_var(--color-border)] text-right active:scale-[0.97] transition-transform"
+                >
+                  <span className="block text-[17px] leading-tight font-semibold text-fg tnum">
+                    {Math.floor(restRemain / 60)}:{String(restRemain % 60).padStart(2, '0')}
+                  </span>
+                  <span className="block text-[10.5px] leading-tight text-fg-tertiary">
+                    dinlen · atla
+                  </span>
+                </button>
+              ) : prev ? (
+                <div className="shrink-0 text-right tnum">
+                  <div className="text-[10.5px] text-fg-tertiary">Geçen sefer</div>
+                  <div className="text-[13px] font-semibold text-fg-secondary">
+                    {prev.weight_kg} {prev.weight_unit} × {prev.reps}
+                  </div>
+                </div>
+              ) : null}
+            </div>
+            {showWarmup && (
+              <div className="flex items-center gap-2">
+                <span className="text-[12px] font-semibold text-fg-tertiary">Isınma</span>
+                {Array.from({ length: target.warmup_sets }).map((_, i) => {
+                  const on = i < warmups_done
+                  return (
+                    <button
+                      key={i}
+                      onClick={() => onWarmup?.(on && i === warmups_done - 1 ? i : i + 1)}
+                      aria-pressed={on}
+                      aria-label={`${i + 1}. ısınma seti`}
+                      className={cn(
+                        'h-9 min-w-[52px] px-3 rounded-[10px] text-[13px] font-bold inline-flex items-center justify-center transition-colors',
+                        on
+                          ? 'bg-success text-white'
+                          : 'bg-surface-3 text-fg-secondary shadow-[inset_0_0_0_0.5px_var(--color-border)]'
+                      )}
+                    >
+                      {on ? <Check size={14} strokeWidth={3} /> : i + 1}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        ) : resting ? (
           <div className="flex items-center justify-between px-1 pt-1">
             <div>
               <Eyebrow tone="accent">Dinlenme</Eyebrow>

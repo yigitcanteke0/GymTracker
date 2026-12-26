@@ -9,6 +9,8 @@ export interface ActiveWorkoutRow {
   name: string | null
   started_at: string
   finished_at: string | null
+  program_id: string | null
+  program_day_id: string | null
 }
 
 /**
@@ -28,7 +30,7 @@ export async function getOrAutoCloseActiveWorkout(
 ): Promise<ActiveWorkoutRow | null> {
   const { data: rows } = await supabase
     .from('workouts')
-    .select('id, user_id, name, started_at, finished_at')
+    .select('id, user_id, name, started_at, finished_at, program_id, program_day_id')
     .eq('user_id', userId)
     .is('finished_at', null)
     .order('started_at', { ascending: false })

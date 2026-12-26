@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { Home, History, Dumbbell, Plus, LogOut, User, Menu, X } from 'lucide-react'
+import { Home, History, Dumbbell, Plus, LogOut, User, Menu, X, ClipboardList } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 
@@ -30,6 +30,7 @@ export function FloatingNav() {
     router.prefetch('/workout/active')
     router.prefetch('/history')
     router.prefetch('/exercises')
+    router.prefetch('/program')
     router.prefetch('/profile')
   }, [authed, router])
 
@@ -51,6 +52,12 @@ export function FloatingNav() {
       href: '/exercises',
       icon: <Dumbbell size={20} />,
       label: 'Egzersizler',
+    },
+    {
+      id: 'program',
+      href: '/program',
+      icon: <ClipboardList size={20} />,
+      label: 'Programım',
     },
     { id: 'history', href: '/history', icon: <History size={20} />, label: 'Geçmiş' },
     {

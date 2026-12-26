@@ -1,0 +1,393 @@
+import type {
+  ActiveExercise,
+  ActiveSet,
+  Exercise,
+  ProgramDay,
+  ProgramExercise,
+  ProgramTarget,
+} from '@/types'
+import type { PreviousSet } from '@/lib/last-performance'
+
+export const WEEKDAYS = [
+  'Pazartesi',
+  'Salı',
+  'Çarşamba',
+  'Perşembe',
+  'Cuma',
+  'Cumartesi',
+  'Pazar',
+]
+export const WEEKDAYS_SHORT = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz']
+
+export const newId = () => crypto.randomUUID()
+
+// ── Etiketler ───────────────────────────────────────────────────────
+export function formatReps(t: ProgramTarget): string {
+  return t.reps_min === t.reps_max ? `${t.reps_max}` : `${t.reps_min}-${t.reps_max}`
+}
+
+export function formatRir(t: Pick<ProgramTarget, 'rir_min' | 'rir_max'>): string {
+  const { rir_min: lo, rir_max: hi } = t
+  if (lo === null || hi === null) return ''
+  if (hi === 0) return 'Failure'
+  if (lo === 0) return `RIR ${hi}-Failure`
+  return lo === hi ? `RIR ${hi}` : `RIR ${lo}-${hi}`
+}
+
+/** "2×5-6 · RIR 1" */
+export function formatTarget(t: ProgramTarget): string {
+  return [`${t.sets}×${formatReps(t)}`, formatRir(t)].filter(Boolean).join(' · ')
+}
+
+// ── Gün seçimi ──────────────────────────────────────────────────────
+/** İstanbul saatine göre haftanın günü (0 = Pazartesi). Sunucu UTC çalışır. */
+export function istanbulWeekday(d = new Date()): number {
+  const s = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Istanbul',
+    weekday: 'short',
+  }).format(d)
+  return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].indexOf(s)
+}
+
+/** Bu haftanın pazartesi 00:00'ı (İstanbul, UTC+3) — ms epoch. */
+export function istanbulWeekStart(now = Date.now()): number {
+  const offset = 3 * 3600_000
+  const day = 86400_000
+  const localMidnight = Math.floor((now + offset) / day) * day
+  return localMidnight - istanbulWeekday(new Date(now)) * day - offset
+}
+
+/** Bugünün günü; bugün boşsa veya yapıldıysa sıradaki gün. */
+export function pickDay(
+  days: ProgramDay[],
+  weekday: number,
+  doneIds: Set<string>
+): ProgramDay | null {
+  if (days.length === 0) return null
+  const scheduled = days.filter(d => d.weekday !== null)
+  if (scheduled.length === 0) return days.find(d => !doneIds.has(d.id)) ?? days[0]
+  const distance = (d: ProgramDay) => {
+    const n = (d.weekday! - weekday + 7) % 7
+    return n === 0 && doneIds.has(d.id) ? 7 : n
+  }
+  return [...scheduled].sort((a, b) => distance(a) - distance(b))[0]
+}
+
+// ── Antrenmana dönüştürme ───────────────────────────────────────────
+function plannedSet(
+  t: ProgramTarget,
+  order: number,
+  setNumber: number,
+  exercise: Exercise,
+  prev?: PreviousSet[]
+): ActiveSet {
+  // Geçen sefer daha az set yapıldıysa son setin değerleriyle devam et
+  const p = prev?.[setNumber - 1] ?? prev?.[prev.length - 1]
+  return {
+    exercise_order: order,
+    set_number: setNumber,
+    weight_kg: p?.weight_kg ?? 0,
+    weight_unit: p?.weight_unit ?? exercise.weight_unit ?? 'kg',
+    reps: Math.min(t.reps_max, Math.max(t.reps_min, p?.reps ?? t.reps_max)),
+    rir: t.rir_max ?? p?.rir ?? 2,
+    set_type: 'working',
+    completed: false,
+  }
+}
+
+export function planBlock(
+  target: ProgramTarget,
+  order: number,
+  exercise: Exercise,
+  prev?: PreviousSet[]
+): ActiveExercise {
+  return {
+    exercise,
+    exercise_order: order,
+    target,
+    warmups_done: 0,
+    sets: Array.from({ length: target.sets }, (_, i) =>
+      plannedSet(target, order, i + 1, exercise, prev)
+    ),
+  }
+}
+
+export function toTarget(e: ProgramExercise): ProgramTarget {
+  return {
+    warmup_sets: e.warmup_sets,
+    sets: e.sets,
+    reps_min: e.reps_min,
+    reps_max: e.reps_max,
+    rir_min: e.rir_min,
+    rir_max: e.rir_max,
+    superset_with_next: e.superset_with_next,
+  }
+}
+
+export function buildPlan(
+  day: ProgramDay,
+  exercises: Exercise[],
+  prevMap: Record<string, PreviousSet[]>
+): ActiveExercise[] {
+  const byId = new Map(exercises.map(e => [e.id, e]))
+  return day.exercises.flatMap((pe, i) => {
+    const ex = byId.get(pe.exercise_id)
+    return ex ? [planBlock(toTarget(pe), i + 1, ex, prevMap[ex.id])] : []
+  })
+}
+
+/**
+ * Veritabanından geri yüklenen (yalnızca tamamlanmış setleri içeren) blokları
+ * programla birleştirir: hedefleri ekler, kalan setleri ve hareketleri tamamlar.
+ */
+export function mergePlan(
+  done: ActiveExercise[],
+  plan: ActiveExercise[],
+  prevMap: Record<string, PreviousSet[]>
+): ActiveExercise[] {
+  const byOrder = new Map(done.map(b => [b.exercise_order, b]))
+  for (const p of plan) {
+    const d = byOrder.get(p.exercise_order)
+    if (!d) {
+      byOrder.set(p.exercise_order, p)
+      continue
+    }
+    const target = p.target!
+    const have = new Set(d.sets.map(s => s.set_number))
+    const missing = planBlock(target, p.exercise_order, d.exercise, prevMap[d.exercise.id])
+      .sets.filter(s => !have.has(s.set_number))
+      .slice(0, Math.max(0, target.sets - d.sets.length))
+    byOrder.set(p.exercise_order, {
+      ...d,
+      target,
+      warmups_done: target.warmup_sets,
+      sets: [...d.sets, ...missing].sort((a, b) => a.set_number - b.set_number),
+    })
+  }
+  return [...byOrder.values()].sort((a, b) => a.exercise_order - b.exercise_order)
+}
+
+// ── Akış ────────────────────────────────────────────────────────────
+const isDone = (b: ActiveExercise) => b.sets.every(s => s.completed)
+const doneCount = (b: ActiveExercise) => b.sets.filter(s => s.completed).length
+
+/**
+ * Bir set tamamlandıktan SONRAKİ duruma bakıp sıradaki bloğu ve dinlenme
+ * gerekip gerekmediğini söyler. Süper sette hareketler dönüşümlü gider;
+ * tur bitene kadar dinlenme yoktur.
+ */
+export function nextStep(
+  blocks: ActiveExercise[],
+  current: number
+): { block: number; rest: boolean } {
+  let start = current
+  while (start > 0 && blocks[start - 1].target?.superset_with_next) start--
+  let end = current
+  while (end < blocks.length - 1 && blocks[end].target?.superset_with_next) end++
+
+  if (end > start) {
+    let pick = -1
+    for (let i = start; i <= end; i++) {
+      if (isDone(blocks[i])) continue
+      if (pick === -1 || doneCount(blocks[i]) < doneCount(blocks[pick])) pick = i
+    }
+    if (pick !== -1) {
+      const midRound =
+        pick !== current && doneCount(blocks[pick]) < doneCount(blocks[current])
+      return { block: pick, rest: !midRound }
+    }
+  } else if (!isDone(blocks[current])) {
+    return { block: current, rest: true }
+  }
+
+  const after = blocks.findIndex((b, i) => i > end && !isDone(b))
+  if (after !== -1) return { block: after, rest: true }
+  const any = blocks.findIndex(b => !isDone(b))
+  return any !== -1 ? { block: any, rest: true } : { block: current, rest: false }
+}
+
+/** İlk tamamlanmamış blok; yarım kalan varsa öncelikli. */
+export function resumeBlock(blocks: ActiveExercise[]): number {
+  const half = blocks.findIndex(b => !isDone(b) && doneCount(b) > 0)
+  if (half !== -1) return half
+  const open = blocks.findIndex(b => !isDone(b))
+  return open !== -1 ? open : Math.max(0, blocks.length - 1)
+}
+
+/**
+ * Tamamlanan setin ağırlığını sonraki boş setlere taşır; geçen sefer setler
+ * arasında fark varsa (ör. 40 → 37.5) o farkı korur.
+ */
+export function carryWeight(
+  sets: ActiveSet[],
+  idx: number,
+  prev?: PreviousSet[]
+): ActiveSet[] {
+  const from = sets[idx]
+  return sets.map((s, j) => {
+    if (j <= idx || s.completed) return s
+    const a = prev?.[idx]
+    const b = prev?.[j]
+    const diff =
+      a && b && a.weight_unit === from.weight_unit && b.weight_unit === from.weight_unit
+        ? b.weight_kg - a.weight_kg
+        : 0
+    return {
+      ...s,
+      weight_kg: Math.max(0, Math.round((from.weight_kg + diff) * 10) / 10),
+      weight_unit: from.weight_unit,
+    }
+  })
+}
+
+// ── Metinden program okuma ──────────────────────────────────────────
+export interface ParsedExercise extends ProgramTarget {
+  name: string
+}
+export interface ParsedProgram {
+  name: string
+  days: { name: string; weekday: number | null; exercises: ParsedExercise[] }[]
+}
+
+const SETS_RE = /(\d+)\s*[x×*]\s*(\d+)(?:\s*[-–—]\s*(\d+))?/i
+
+function parseItem(line: string): ParsedExercise[] | null {
+  const text = line.replace(/^\s*(?:\d+\s*[.)]|[-*•])\s*/, '')
+  const m = SETS_RE.exec(text)
+  if (!m) return null
+  const rawName = text.slice(0, m.index).replace(/[\s:,\-–—(]+$/, '').trim()
+  if (!rawName) return null
+  const rest = text.slice(m.index + m[0].length)
+
+  const a = Number(m[2])
+  const b = m[3] ? Number(m[3]) : a
+  let rir: [number, number] | null = null
+  const r = /rir\s*:?\s*(\d)(?:\s*[-–—]\s*(\d|fail|tüken))?/i.exec(rest)
+  if (r) {
+    const x = Number(r[1])
+    const y = r[2] === undefined ? x : /\d/.test(r[2]) ? Number(r[2]) : 0
+    rir = [Math.min(x, y, 5), Math.min(Math.max(x, y), 5)]
+  } else if (/fail|tüken/i.test(rest)) {
+    rir = [0, 0]
+  }
+  const w = /(\d+)\s*(?:x\s*)?(?:set\s*)?(?:ısınma|isinma|warm)/i.exec(rest)
+
+  const base = {
+    warmup_sets: w ? Math.min(Number(w[1]), 10) : 0,
+    sets: Math.min(Math.max(Number(m[1]), 1), 20),
+    reps_min: Math.min(a, b),
+    reps_max: Math.max(a, b),
+    rir_min: rir ? rir[0] : null,
+    rir_max: rir ? rir[1] : null,
+  }
+  const superRe = /\(?\s*s[uü]per\s*-?\s*set\s*\)?/i
+  const isSuper = superRe.test(line)
+  const names = isSuper
+    ? rawName.replace(superRe, '').split(/\s*[/+]\s*/).map(s => s.trim()).filter(Boolean)
+    : [rawName]
+  return names.map((name, i) => ({
+    ...base,
+    name,
+    superset_with_next: i < names.length - 1,
+  }))
+}
+
+export function parseProgramText(text: string): ParsedProgram {
+  let title = ''
+  const days: ParsedProgram['days'] = []
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim()
+    if (!line) continue
+    const items = parseItem(line)
+    if (items) {
+      if (days.length === 0) days.push({ name: 'Gün 1', weekday: null, exercises: [] })
+      days[days.length - 1].exercises.push(...items)
+      continue
+    }
+    const [head, ...tail] = line.split(/\s*[:–—]\s*|\s+-\s+/)
+    const weekday = WEEKDAYS.findIndex(
+      w => w.toLocaleLowerCase('tr') === head.trim().toLocaleLowerCase('tr')
+    )
+    const isDayHeader = weekday !== -1 || /^(?:gün|gun|day)\s*\d+|^\d+\.?\s*(?:gün|gun|day)/i.test(head)
+    if (!isDayHeader && !title && days.length === 0) {
+      title = line
+      continue
+    }
+    const label = tail.join(' ').trim()
+    days.push({
+      name: weekday !== -1 ? label || WEEKDAYS[weekday] : line.replace(/:$/, ''),
+      weekday: weekday === -1 ? null : weekday,
+      exercises: [],
+    })
+  }
+  return { name: title || 'Programım', days: days.filter(d => d.exercises.length > 0) }
+}
+
+// ── Egzersiz eşleştirme ─────────────────────────────────────────────
+const TOKENS: Record<string, string> = {
+  triceps: 'tricep',
+  tri: 'tricep',
+  db: 'dumbbell',
+  bb: 'barbell',
+  ext: 'extension',
+  rdl: 'romanian deadlift',
+}
+const ALIASES: Record<string, string> = {
+  'lateral raise': 'db lateral raise',
+  'cable row': 'seated cable row',
+  'chest fly machine': 'machine fly',
+}
+const key = (name: string) =>
+  (ALIASES[name.toLowerCase().trim()] ?? name)
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean)
+    .map(t => TOKENS[t] ?? t)
+    .join(' ')
+    .split(' ')
+    .sort()
+    .join(' ')
+
+/** Kelime sırasından bağımsız tam eşleşme ("Shoulder Press Machine" = "Machine Shoulder Press"). */
+export function matchExercise(name: string, exercises: Exercise[]): Exercise | null {
+  const exact = exercises.find(e => e.name.toLowerCase() === name.toLowerCase())
+  return exact ?? exercises.find(e => key(e.name) === key(name)) ?? null
+}
+
+export function guessEquipment(name: string): Exercise['equipment'] {
+  const n = name.toLowerCase()
+  if (/smith|machine|plate|leg (press|curl|ext)|calf|pec/.test(n)) return 'machine'
+  if (/cable|rope|pushdown|pulldown/.test(n)) return 'cable'
+  if (/dumbbell|\bdb\b|hammer/.test(n)) return 'dumbbell'
+  if (/barbell|deadlift|squat|bench/.test(n)) return 'barbell'
+  if (/pull-?up|\bchin|dip|plank|push-?up/.test(n)) return 'bodyweight'
+  return 'other'
+}
+
+export function guessMuscleGroup(name: string): string {
+  const n = name.toLowerCase()
+  if (/crunch|\babs?\b|plank|sit-?up|leg raise/.test(n)) return 'Karın'
+  if (/hip thrust|glute/.test(n)) return 'Kalça'
+  if (/\bleg\b|squat|calf|deadlift|lunge/.test(n)) return 'Bacak'
+  if (/tricep|pushdown|skull|kickback|rope ext|overhead.*ext/.test(n)) return 'Triceps'
+  if (/curl/.test(n)) return 'Biceps'
+  if (/delt|lateral|shoulder|overhead|ohp|arnold/.test(n)) return 'Omuz'
+  if (/\brows?\b|pulldown|pull-?up|\bchin|\blat\b/.test(n)) return 'Sırt'
+  return 'Göğüs'
+}
+
+export function parsedToDays(
+  parsed: ParsedProgram,
+  resolve: (name: string) => { id: string; name: string }
+): ProgramDay[] {
+  return parsed.days.map(d => ({
+    id: newId(),
+    name: d.name,
+    weekday: d.weekday,
+    exercises: d.exercises.map(({ name, ...target }) => {
+      const ex = resolve(name)
+      return { ...target, id: newId(), exercise_id: ex.id, name: ex.name }
+    }),
+  }))
+}
+

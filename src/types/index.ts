@@ -35,6 +35,44 @@ export interface Workout {
   finished_at: string | null
   notes: string | null
   created_at: string
+  program_id?: string | null
+  program_day_id?: string | null
+}
+
+/** Programdaki bir hareket için hedefler. RIR null = belirtilmemiş, 0 = failure. */
+export interface ProgramTarget {
+  warmup_sets: number
+  sets: number
+  reps_min: number
+  reps_max: number
+  rir_min: number | null
+  rir_max: number | null
+  /** Listede hemen altındaki hareketle dönüşümlü yapılır. */
+  superset_with_next: boolean
+}
+
+export interface ProgramExercise extends ProgramTarget {
+  id: string
+  exercise_id: string
+  /** Egzersiz silinmişse gösterilecek ad. */
+  name: string
+}
+
+export interface ProgramDay {
+  id: string
+  name: string
+  /** 0 = Pazartesi … 6 = Pazar, null = güne bağlı değil */
+  weekday: number | null
+  exercises: ProgramExercise[]
+}
+
+export interface Program {
+  id: string
+  user_id: string
+  name: string
+  days: ProgramDay[]
+  is_active: boolean
+  created_at: string
 }
 
 export interface WorkoutSet {
@@ -79,4 +117,8 @@ export interface ActiveExercise {
   exercise: Exercise
   exercise_order: number
   sets: ActiveSet[]
+  /** Programdan geldiyse hedefler. */
+  target?: ProgramTarget
+  /** Yapılan ısınma seti sayısı — sadece arayüzde, geçmişe yazılmaz. */
+  warmups_done?: number
 }

@@ -8,6 +8,7 @@ import type {
   ActiveExercise,
   ActiveSet,
   Exercise,
+  Program,
   SetType,
   WorkoutSet,
 } from '@/types'
@@ -23,6 +24,14 @@ import {
   clearSnapshot,
 } from '@/lib/active-workout-cache'
 import { withRetry, unwrap } from '@/lib/retry'
+import {
+  buildPlan,
+  carryWeight,
+  mergePlan,
+  nextStep,
+  planBlock,
+  resumeBlock,
+} from '@/lib/program'
 import { useOnline } from '@/hooks/use-online'
 import { ExerciseCard } from '@/components/workout/exercise-card'
 import { ExercisePicker } from '@/components/workout/exercise-picker'
@@ -37,6 +46,12 @@ export default function ActiveWorkoutPage() {
   const online = useOnline()
   const startedAt = useRef(new Date().toISOString())
   const userIdRef = useRef<string | null>(null)
+  /** Hangi program gününden başlatıldı (boş antrenmanda null). */
+  const programRef = useRef<{ programId: string; dayId: string } | null>(null)
+  const workoutIdRef = useRef<string | null>(null)
+  const creatingRef = useRef<Promise<string | null> | null>(null)
+  const syncingRef = useRef(new Map<string, Promise<{ ok: boolean; id?: string }>>())
+  const cardRefs = useRef<(HTMLDivElement | null)[]>([])
 
   const [bootstrapped, setBootstrapped] = useState(false)
   const [workoutId, setWorkoutId] = useState<string | null>(null)
@@ -46,6 +61,8 @@ export default function ActiveWorkoutPage() {
   const [activeBlock, setActiveBlock] = useState(0)
   const [activeSetOverride, setActiveSetOverride] = useState<number | null>(null)
   const [showPicker, setShowPicker] = useState(false)
+  /** Seçici, yeni eklemek yerine bu bloktaki hareketi değiştirsin. */
+  const [replaceIdx, setReplaceIdx] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
 
   const [elapsed, setElapsed] = useState(0)
@@ -67,11 +84,47 @@ export default function ActiveWorkoutPage() {
       const active = await getOrAutoCloseActiveWorkout(supabase, user.id)
       if (!mounted) return
 
-      let activeId: string | null = null
+      const activeId = active?.id ?? null
+
+      // Prev-performance map (excluding the current workout)
+      const perfMap: LastPerformanceMap = await fetchLastPerformanceMap(supabase, {
+        excludeWorkoutId: activeId,
+      })
+      if (!mounted) return
+      const prevMap: Record<string, PreviousSet[]> = {}
+      for (const eid in perfMap) {
+        prevMap[eid] = perfMap[eid].sets
+      }
+      setPreviousSetsMap(prevMap)
+
+      /** Program gününü hedefleriyle birlikte antrenman bloklarına çevirir. */
+      const loadPlan = async (dayId: string) => {
+        const { data } = await supabase.from('programs').select('*')
+        for (const p of (data ?? []) as Program[]) {
+          const day = p.days.find(d => d.id === dayId)
+          if (!day) continue
+          const { data: exs } = await supabase
+            .from('exercises')
+            .select('*, muscle_group:muscle_groups(*)')
+            .in('id', day.exercises.map(e => e.exercise_id))
+          return {
+            programId: p.id,
+            day,
+            blocks: buildPlan(day, (exs ?? []) as Exercise[], prevMap),
+          }
+        }
+        return null
+      }
 
       if (active) {
-        activeId = active.id
+        workoutIdRef.current = active.id
         setWorkoutId(active.id)
+        if (active.program_id && active.program_day_id) {
+          programRef.current = {
+            programId: active.program_id,
+            dayId: active.program_day_id,
+          }
+        }
         setWorkoutName(active.name ?? '')
         startedAt.current = active.started_at
 
@@ -118,43 +171,70 @@ export default function ActiveWorkoutPage() {
               // Snapshot has an exercise we don't have from DB — add it
               groupMap.set(snapEx.exercise_order, snapEx)
             } else {
+              existing.target = snapEx.target
+              existing.warmups_done = snapEx.warmups_done
               // Add snapshot sets that aren't yet in DB
               for (const ss of snapEx.sets) {
                 if (!ss.id && !existing.sets.find(es => es.set_number === ss.set_number)) {
                   existing.sets.push(ss)
                 }
               }
+              existing.sets.sort((a, b) => a.set_number - b.set_number)
             }
           }
         }
 
-        const restored = Array.from(groupMap.values()).sort(
+        let restored = Array.from(groupMap.values()).sort(
           (a, b) => a.exercise_order - b.exercise_order
         )
+        // Yerel kayıt yoksa (başka cihaz, temizlenmiş depolama) programın
+        // kalanını yeniden kur
+        if (active.program_day_id && !restored.some(b => b.target)) {
+          const plan = await loadPlan(active.program_day_id)
+          if (!mounted) return
+          if (plan) restored = mergePlan(restored, plan.blocks, prevMap)
+        }
         setExercises(restored)
-        if (restored.length > 0) setActiveBlock(restored.length - 1)
+        if (restored.length > 0) {
+          setActiveBlock(
+            restored.some(b => b.target) ? resumeBlock(restored) : restored.length - 1
+          )
+        }
       } else {
         // No DB workout — try snapshot recovery
-        const snap = loadSnapshot(user.id)
-        if (snap) {
+        const dayId = new URLSearchParams(window.location.search).get('day')
+        const saved = loadSnapshot(user.id)
+        const touched = saved?.exercises.some(e => e.sets.some(s => s.completed))
+        // Hiç set yapılmamış bir program taslağı, yalnızca aynı gün yeniden
+        // açılıyorsa geri yüklenir; yoksa yeni seçim geçerlidir.
+        const snap =
+          saved && (touched || (saved.programDayId ?? null) === dayId) ? saved : null
+        const plan = !snap && dayId ? await loadPlan(dayId) : null
+        if (!mounted) return
+        if (plan) {
+          programRef.current = { programId: plan.programId, dayId: plan.day.id }
+          setWorkoutName(plan.day.name)
+          setExercises(plan.blocks)
+        } else if (snap) {
+          if (snap.programId && snap.programDayId) {
+            programRef.current = {
+              programId: snap.programId,
+              dayId: snap.programDayId,
+            }
+          }
           setWorkoutName(snap.workoutName)
           startedAt.current = snap.startedAt
           setExercises(snap.exercises)
           // workoutId stays null — will be lazily created on next action / flush
-          if (snap.exercises.length > 0) setActiveBlock(snap.exercises.length - 1)
+          if (snap.exercises.length > 0) {
+            setActiveBlock(
+              snap.exercises.some(b => b.target)
+                ? resumeBlock(snap.exercises)
+                : snap.exercises.length - 1
+            )
+          }
         }
       }
-
-      // Prev-performance map (excluding the current workout)
-      const perfMap: LastPerformanceMap = await fetchLastPerformanceMap(supabase, {
-        excludeWorkoutId: activeId,
-      })
-      if (!mounted) return
-      const prevMap: Record<string, PreviousSet[]> = {}
-      for (const eid in perfMap) {
-        prevMap[eid] = perfMap[eid].sets
-      }
-      setPreviousSetsMap(prevMap)
 
       setBootstrapped(true)
     })()
@@ -197,6 +277,8 @@ export default function ActiveWorkoutPage() {
         workoutName,
         startedAt: startedAt.current,
         exercises,
+        programId: programRef.current?.programId ?? null,
+        programDayId: programRef.current?.dayId ?? null,
         savedAt: Date.now(),
         userId: userIdRef.current,
       })
@@ -248,8 +330,7 @@ export default function ActiveWorkoutPage() {
   }, [activeBlockData, activeSetOverride])
 
   // ── Helpers ───────────────────────────────────────────────────────
-  const ensureWorkout = useCallback(async (): Promise<string | null> => {
-    if (workoutId) return workoutId
+  const createWorkout = useCallback(async (): Promise<string | null> => {
     const userId =
       userIdRef.current ?? (await supabase.auth.getUser()).data.user?.id ?? null
     if (!userId) return null
@@ -263,6 +344,8 @@ export default function ActiveWorkoutPage() {
               user_id: userId,
               name: workoutName || null,
               started_at: startedAt.current,
+              program_id: programRef.current?.programId ?? null,
+              program_day_id: programRef.current?.dayId ?? null,
             })
             .select()
             .single()
@@ -270,15 +353,25 @@ export default function ActiveWorkoutPage() {
       )
       if (!row) return null
       const id = (row as { id: string }).id
+      workoutIdRef.current = id
       setWorkoutId(id)
       return id
     } catch {
       return null
     }
-  }, [workoutId, workoutName, supabase])
+  }, [workoutName, supabase])
+
+  /** Aynı anda gelen çağrılar tek bir antrenman kaydını paylaşır. */
+  const ensureWorkout = useCallback(async (): Promise<string | null> => {
+    if (workoutIdRef.current) return workoutIdRef.current
+    creatingRef.current ??= createWorkout().finally(() => {
+      creatingRef.current = null
+    })
+    return creatingRef.current
+  }, [createWorkout])
 
   // ── Sync a single set (insert or update) with retry ──────────────
-  const syncSet = useCallback(
+  const writeSet = useCallback(
     async (
       blockIdx: number,
       setIdx: number
@@ -320,7 +413,9 @@ export default function ActiveWorkoutPage() {
             unwrap(
               supabase
                 .from('workout_sets')
-                .insert(payload)
+                .upsert(payload, {
+                  onConflict: 'workout_id,exercise_order,set_number',
+                })
                 .select()
                 .single()
             )
@@ -334,6 +429,31 @@ export default function ActiveWorkoutPage() {
     },
     [exercises, ensureWorkout, supabase]
   )
+
+  /** Henüz kaydı olmayan bir set için süren isteği tekrar başlatmaz. */
+  const syncSet = useCallback(
+    (blockIdx: number, setIdx: number): Promise<{ ok: boolean; id?: string }> => {
+      const set = exercises[blockIdx]?.sets[setIdx]
+      if (!set || set.id) return writeSet(blockIdx, setIdx)
+      const key = `${set.exercise_order}:${set.set_number}`
+      const running = syncingRef.current.get(key)
+      if (running) return running
+      const p = writeSet(blockIdx, setIdx).finally(() => syncingRef.current.delete(key))
+      syncingRef.current.set(key, p)
+      return p
+    },
+    [exercises, writeSet]
+  )
+
+  // Program akışında aktif hareketi görünür tut
+  const hasPlan = exercises.some(e => e.target)
+  useEffect(() => {
+    if (!bootstrapped || !hasPlan) return
+    const el = cardRefs.current[activeBlock]
+    if (!el) return
+    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    el.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' })
+  }, [activeBlock, bootstrapped, hasPlan])
 
   // ── Reconnect: flush any pending sets ─────────────────────────────
   useEffect(() => {
@@ -376,16 +496,32 @@ export default function ActiveWorkoutPage() {
   const handleSelectExercise = useCallback(
     async (exercise: Exercise, previousSets?: PreviousSet[]) => {
       // Lazy-create the workout row (with retry); if offline, this fails
-      // silently and snapshot still preserves user intent.
-      await ensureWorkout()
+      // silently and snapshot still preserves user intent. Program
+      // antrenmanında kayıt ilk tamamlanan setle oluşur.
+      if (!programRef.current) await ensureWorkout()
 
       if (previousSets && previousSets.length > 0) {
         setPreviousSetsMap(prev => ({ ...prev, [exercise.id]: previousSets }))
       }
       const firstPrev = previousSets?.[0]
 
+      if (replaceIdx !== null) {
+        setExercises(prev =>
+          prev.map((b, i) =>
+            i === replaceIdx && b.target
+              ? planBlock(b.target, b.exercise_order, exercise, previousSets)
+              : b
+          )
+        )
+        setActiveBlock(replaceIdx)
+        setActiveSetOverride(null)
+        setReplaceIdx(null)
+        setShowPicker(false)
+        return
+      }
+
       setExercises(prev => {
-        const order = prev.length + 1
+        const order = Math.max(0, ...prev.map(b => b.exercise_order)) + 1
         const newExercise: ActiveExercise = {
           exercise,
           exercise_order: order,
@@ -408,7 +544,7 @@ export default function ActiveWorkoutPage() {
       setActiveSetOverride(null)
       setShowPicker(false)
     },
-    [exercises.length, ensureWorkout]
+    [exercises.length, ensureWorkout, replaceIdx]
   )
 
   const updateActiveSet = useCallback(
@@ -441,10 +577,9 @@ export default function ActiveWorkoutPage() {
       setExercises(prev =>
         prev.map((e, bi) => {
           if (bi !== blockIdx) return e
-          const filtered = e.sets
-            .filter((_, si) => si !== setIdx)
-            .map((s, si) => ({ ...s, set_number: si + 1 }))
-          return { ...e, sets: filtered }
+          // set_number'lar kayıtla aynı kalmalı: yeniden numaralamak sonraki
+          // set eklemede çakışma yaratır
+          return { ...e, sets: e.sets.filter((_, si) => si !== setIdx) }
         })
       )
       if (activeSetOverride !== null && activeSetOverride === setIdx) {
@@ -483,7 +618,7 @@ export default function ActiveWorkoutPage() {
             ...e.sets,
             {
               exercise_order: e.exercise_order,
-              set_number: e.sets.length + 1,
+              set_number: Math.max(0, ...e.sets.map(s => s.set_number)) + 1,
               weight_kg: last?.weight_kg ?? 0,
               weight_unit: last?.weight_unit ?? e.exercise.weight_unit ?? 'kg',
               reps: last?.reps ?? 10,
@@ -506,31 +641,40 @@ export default function ActiveWorkoutPage() {
     const wasNotCompleted = !set.completed
 
     // 1) Optimistic local mark — UI is instant regardless of network
-    setExercises(prev =>
-      prev.map((e, bi) =>
-        bi !== activeBlock
-          ? e
-          : {
-              ...e,
-              sets: e.sets.map((s, i) =>
-                i === activeSetIdx ? { ...s, completed: true } : s
-              ),
-            }
-      )
-    )
+    const markDone = (blocks: ActiveExercise[]) =>
+      blocks.map((e, bi) => {
+        if (bi !== activeBlock) return e
+        const sets = e.sets.map((s, i) =>
+          i === activeSetIdx ? { ...s, completed: true } : s
+        )
+        return {
+          ...e,
+          sets:
+            e.target && wasNotCompleted
+              ? carryWeight(sets, activeSetIdx, previousSetsMap[e.exercise.id])
+              : sets,
+        }
+      })
+    setExercises(markDone)
+    const step = activeBlockData.target
+      ? nextStep(markDone(exercises), activeBlock)
+      : null
 
     // 2) Feedback + rest immediately (don't wait for network)
     if (wasNotCompleted) {
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
         navigator.vibrate?.(20)
       }
-      setRestRemain(90)
-      setResting(true)
+      const rest = step ? step.rest : true
+      setRestRemain(rest ? 90 : 0)
+      setResting(rest)
     }
     setActiveSetOverride(null)
 
     // 3) Auto-advance to next block if last set
-    if (wasNotCompleted && activeBlockData) {
+    if (step) {
+      setActiveBlock(step.block)
+    } else if (wasNotCompleted) {
       const allDone = activeBlockData.sets.every(
         (s, i) => i === activeSetIdx || s.completed
       )
@@ -556,7 +700,7 @@ export default function ActiveWorkoutPage() {
         )
       )
     }
-  }, [activeBlockData, activeSetIdx, activeBlock, exercises.length, syncSet])
+  }, [activeBlockData, activeSetIdx, activeBlock, exercises, previousSetsMap, syncSet])
 
   /**
    * Close (X). If no completed sets, discard the workout: delete the DB row
@@ -681,11 +825,17 @@ export default function ActiveWorkoutPage() {
     return (
       <ExercisePicker
         onSelect={handleSelectExercise}
-        onClose={() => setShowPicker(false)}
+        onClose={() => {
+          setShowPicker(false)
+          setReplaceIdx(null)
+        }}
         excludeWorkoutId={workoutId}
       />
     )
   }
+
+  // Programın tüm setleri bitti ve düzeltilen bir set yok → giriş paneli yerine bitir
+  const planDone = hasPlan && totalSets > 0 && doneSets === totalSets && activeSetOverride === null
 
   const elapsedMin = Math.floor(elapsed / 60)
   const elapsedSec = elapsed % 60
@@ -693,7 +843,7 @@ export default function ActiveWorkoutPage() {
   return (
     <div className="flex flex-col min-h-screen bg-bg">
       {/* Sticky header */}
-      <div className="sticky top-0 z-[8] px-3.5 pb-3 pt-[calc(env(safe-area-inset-top,0px)+0.625rem)] bg-gradient-to-b from-bg via-bg/95 to-transparent">
+      <div className="sticky top-0 z-[8] px-3.5 pb-3 pt-[calc(env(safe-area-inset-top,0px)+0.625rem)] bg-bg">
         <div className="flex items-center gap-2.5">
           <button
             onClick={handleClose}
@@ -764,7 +914,7 @@ export default function ActiveWorkoutPage() {
       )}
 
       {/* Exercise list */}
-      <div className="flex-1 overflow-auto px-3.5 pb-5 flex flex-col gap-2.5">
+      <div className="flex-1 px-3.5 pb-5 flex flex-col gap-2.5 [overflow-anchor:none]">
         {exercises.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-5 py-24 text-center">
             <div className="w-20 h-20 rounded-2xl bg-surface-2 shadow-[inset_0_0_0_0.5px_var(--color-border)] flex items-center justify-center">
@@ -779,8 +929,14 @@ export default function ActiveWorkoutPage() {
           </div>
         ) : (
           exercises.map((eg, idx) => (
-            <ExerciseCard
+            <div
               key={`${eg.exercise.id}-${eg.exercise_order}`}
+              ref={el => {
+                cardRefs.current[idx] = el
+              }}
+              style={{ scrollMarginTop: 'calc(env(safe-area-inset-top, 0px) + 68px)' }}
+            >
+            <ExerciseCard
               exerciseGroup={eg}
               previousSets={previousSetsMap[eg.exercise.id]}
               isCurrent={idx === activeBlock}
@@ -788,7 +944,20 @@ export default function ActiveWorkoutPage() {
               onSetClick={(setIdx) => handleSetClick(idx, setIdx)}
               onAddSet={() => handleAddSet(idx)}
               onDeleteSet={(setIdx) => handleDeleteSet(idx, setIdx)}
+              onActivate={() => {
+                setActiveBlock(idx)
+                setActiveSetOverride(null)
+              }}
+              onReplace={
+                eg.target && !eg.sets.some(s => s.completed)
+                  ? () => {
+                      setReplaceIdx(idx)
+                      setShowPicker(true)
+                    }
+                  : undefined
+              }
             />
+            </div>
           ))
         )}
 
@@ -796,8 +965,8 @@ export default function ActiveWorkoutPage() {
           <div className="flex gap-2.5 pt-1 pb-2">
             <Button
               variant="secondary"
-              size="md"
-              full
+              size="lg"
+              className="flex-1 min-w-0 px-3"
               onClick={() => setShowPicker(true)}
             >
               <Plus size={16} strokeWidth={2.5} />
@@ -806,7 +975,8 @@ export default function ActiveWorkoutPage() {
             <LongPressButton
               variant="success"
               size="lg"
-              className="flex-1"
+              full={false}
+              className="flex-1 min-w-0 px-3 whitespace-nowrap"
               onComplete={handleFinish}
               disabled={saving}
             >
@@ -832,7 +1002,26 @@ export default function ActiveWorkoutPage() {
       </div>
 
       {/* Bottom composer */}
-      {activeBlockData && activeSetIdx >= 0 && (
+      {planDone && (
+        <div
+          className="sticky bottom-0 z-10 bg-bg px-3 pt-3 flex flex-col gap-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+0.875rem)]"
+          style={{ borderTop: '0.5px solid var(--color-border)' }}
+        >
+          <p className="px-1 text-[14px] font-semibold text-fg">
+            Programdaki tüm setler tamam 💪
+          </p>
+          <LongPressButton
+            variant="success"
+            size="lg"
+            onComplete={handleFinish}
+            disabled={saving}
+          >
+            <Check size={16} strokeWidth={2.5} />
+            {saving ? 'Kaydediliyor…' : 'Antrenmanı Bitir — Basılı Tut'}
+          </LongPressButton>
+        </div>
+      )}
+      {!planDone && activeBlockData && activeSetIdx >= 0 && (
         <SetComposer
           exerciseGroup={activeBlockData}
           setIdx={activeSetIdx}
@@ -845,6 +1034,11 @@ export default function ActiveWorkoutPage() {
           }}
           onUpdate={updateActiveSet}
           onComplete={completeActiveSet}
+          onWarmup={n =>
+            setExercises(prev =>
+              prev.map((b, i) => (i === activeBlock ? { ...b, warmups_done: n } : b))
+            )
+          }
         />
       )}
     </div>
