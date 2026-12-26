@@ -10,7 +10,7 @@ import { Eyebrow } from '@/components/ui/eyebrow'
 import { Chip } from '@/components/ui/chip'
 import { GlyphTile } from '@/components/glyphs/glyph'
 import { exerciseGlyph } from '@/lib/glyph-map'
-import { AddExerciseModal } from './add-exercise-modal'
+import { AddExerciseModal } from '@/components/workout/add-exercise-modal'
 
 interface ExercisesClientProps {
   initialExercises: Exercise[]
@@ -26,6 +26,12 @@ export function ExercisesClient({
   const [query, setQuery] = useState('')
   const [showAdd, setShowAdd] = useState(false)
   const [editingExercise, setEditingExercise] = useState<Exercise | null>(null)
+  // router.refresh() sonrası gelen yeni listeyi al
+  const [source, setSource] = useState(initialExercises)
+  if (source !== initialExercises) {
+    setSource(initialExercises)
+    setExercises(initialExercises)
+  }
   const router = useRouter()
   const supabase = createClient()
 

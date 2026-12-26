@@ -25,6 +25,9 @@ import { PrefetchLink } from '@/components/ui/prefetch-link'
 import { ProgramStartCard } from '@/components/workout/program-start-card'
 import { istanbulWeekday, istanbulWeekStart, pickDay } from '@/lib/program'
 import type { Program } from '@/types'
+import { isDesktopRequest } from '@/lib/is-desktop'
+import { fetchTraining } from '@/lib/training'
+import { DesktopDashboard } from '@/components/desktop/dashboard'
 
 export const dynamic = 'force-dynamic'
 
@@ -43,7 +46,8 @@ export default async function DashboardPage() {
   // Hafta seti sorgusu weight_unit kolonuna referans verir; migration
   // çalıştırılmamışsa fallback ile kolonsuz sürümü dener.
   const sevenDaysAgo = new Date(Date.now() - 7 * 86400000).toISOString()
-  const [activeWorkout, recentResult, weekSets, programResult] = await Promise.all([
+  const desktop = await isDesktopRequest()
+  const [activeWorkout, recentResult, weekSets, programResult, training] = await Promise.all([
     getOrAutoCloseActiveWorkout(supabase, user.id),
     supabase
       .from('workouts')
@@ -69,6 +73,7 @@ export default async function DashboardPage() {
           .gte('workout.started_at', sevenDaysAgo)
     ),
     supabase.from('programs').select('*').eq('is_active', true).maybeSingle(),
+    desktop ? fetchTraining(supabase) : null,
   ])
 
   const recentRaw = recentResult.data
@@ -153,7 +158,21 @@ export default async function DashboardPage() {
   const helloText = firstName ? `Selam, ${firstName}.` : 'Selam.'
 
   return (
-    <div className="px-4 pb-32 flex flex-col gap-4 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)]">
+    <>
+    {training && (
+      <div className="hidden lg:block">
+        <DesktopDashboard
+          hello={helloText}
+          now={now.getTime()}
+          data={training}
+          program={program}
+          weekday={weekday}
+          doneDayIds={doneDayIds}
+          active={activeWorkout}
+        />
+      </div>
+    )}
+    <div className={`${training ? 'lg:hidden' : ''} px-4 pb-32 flex flex-col gap-4 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)]`}>
       {/* Header greeting */}
       <div className="px-1 pt-2 pb-1">
         <Eyebrow tone="accent">{greeting}</Eyebrow>
@@ -317,6 +336,7 @@ export default async function DashboardPage() {
         )}
       </div>
     </div>
+    </>
   )
 }
 

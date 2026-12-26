@@ -25,6 +25,7 @@ import {
 } from '@/lib/active-workout-cache'
 import { withRetry, unwrap } from '@/lib/retry'
 import {
+  DEFAULT_REST,
   buildPlan,
   carryWeight,
   mergePlan,
@@ -666,7 +667,7 @@ export default function ActiveWorkoutPage() {
         navigator.vibrate?.(20)
       }
       const rest = step ? step.rest : true
-      setRestRemain(rest ? 90 : 0)
+      setRestRemain(rest ? activeBlockData.target?.rest_sec ?? DEFAULT_REST : 0)
       setResting(rest)
     }
     setActiveSetOverride(null)
@@ -841,7 +842,7 @@ export default function ActiveWorkoutPage() {
   const elapsedSec = elapsed % 60
 
   return (
-    <div className="flex flex-col min-h-screen bg-bg">
+    <div className="flex flex-col min-h-screen bg-bg lg:max-w-2xl lg:mx-auto">
       {/* Sticky header */}
       <div className="sticky top-0 z-[8] px-3.5 pb-3 pt-[calc(env(safe-area-inset-top,0px)+0.625rem)] bg-bg">
         <div className="flex items-center gap-2.5">

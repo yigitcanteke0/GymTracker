@@ -16,6 +16,13 @@ export function formatDuration(startedAt: string, finishedAt?: string | null): s
   return `${m}:${s.toString().padStart(2, '0')}`
 }
 
+/** "50 dk" / "1 sa 10 dk" */
+export function formatMinutes(startedAt: string, finishedAt?: string | null): string {
+  const end = finishedAt ? new Date(finishedAt).getTime() : Date.now()
+  const min = Math.max(1, Math.round((end - new Date(startedAt).getTime()) / 60_000))
+  return min < 60 ? `${min} dk` : `${Math.floor(min / 60)} sa ${min % 60} dk`
+}
+
 export function formatDate(dateStr: string): string {
   return new Intl.DateTimeFormat('tr-TR', {
     day: 'numeric',
@@ -23,6 +30,7 @@ export function formatDate(dateStr: string): string {
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: 'Europe/Istanbul',
   }).format(new Date(dateStr))
 }
 
@@ -30,6 +38,7 @@ export function formatShortDate(dateStr: string): string {
   return new Intl.DateTimeFormat('tr-TR', {
     day: 'numeric',
     month: 'short',
+    timeZone: 'Europe/Istanbul',
   }).format(new Date(dateStr))
 }
 

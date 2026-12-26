@@ -4,6 +4,9 @@ import { tryWithFallback } from '@/lib/safe-query'
 import { HistoryExportButton } from './export-button'
 import { Card } from '@/components/ui/card'
 import { Eyebrow } from '@/components/ui/eyebrow'
+import { isDesktopRequest } from '@/lib/is-desktop'
+import { fetchTraining } from '@/lib/training'
+import { HistoryDesktop } from './history-desktop'
 import { Calendar } from 'lucide-react'
 import { HistoryList, type HistoryGroup } from '@/components/workout/history-list'
 
@@ -11,6 +14,8 @@ export const dynamic = 'force-dynamic'
 
 export default async function HistoryPage() {
   const supabase = await createClient()
+
+  const training = (await isDesktopRequest()) ? await fetchTraining(supabase) : null
 
   const { data: rawWorkouts } = await supabase
     .from('workouts')
@@ -99,7 +104,9 @@ export default async function HistoryPage() {
   ].filter(g => g.items.length > 0)
 
   return (
-    <div className="min-h-screen bg-bg flex flex-col pb-32">
+    <>
+    {training && <HistoryDesktop data={training} />}
+    <div className={`${training ? 'lg:hidden' : ''} min-h-screen bg-bg flex flex-col pb-32`}>
       <div className="sticky top-0 z-[8] px-3.5 pb-3 pt-[calc(env(safe-area-inset-top,0px)+0.625rem)] bg-gradient-to-b from-bg via-bg/95 to-transparent">
         <div className="flex items-center gap-2.5">
           <h1 className="flex-1 text-fg font-semibold text-[17px] tracking-[-0.01em]">
@@ -131,6 +138,7 @@ export default async function HistoryPage() {
         )}
       </div>
     </div>
+    </>
   )
 }
 

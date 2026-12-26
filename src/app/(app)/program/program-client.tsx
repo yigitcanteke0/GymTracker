@@ -1,16 +1,19 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ClipboardPaste, Link2, Plus, Settings2, Trash2 } from 'lucide-react'
+import { ClipboardPaste, Copy, Link2, Plus, Settings2, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { unwrap, withRetry } from '@/lib/retry'
 import {
   WEEKDAYS,
   WEEKDAYS_SHORT,
+  cloneDay,
+  fixSupersets,
   formatTarget,
   istanbulWeekday,
   newId,
   pickDay,
+  sortDays,
 } from '@/lib/program'
 import { exerciseGlyph } from '@/lib/glyph-map'
 import type { Exercise, MuscleGroup, Program, ProgramDay, ProgramExercise } from '@/types'
@@ -23,6 +26,8 @@ import { ExercisePicker } from '@/components/workout/exercise-picker'
 import { cn } from '@/lib/utils'
 import { ItemSheet } from './item-sheet'
 import { ImportSheet } from './import-sheet'
+import { ProgramBoard } from './program-board'
+import { AddExerciseModal } from '@/components/workout/add-exercise-modal'
 
 const inputCls =
   'w-full h-12 bg-surface-2 text-fg rounded-[14px] px-4 shadow-[inset_0_0_0_0.5px_var(--color-border)] focus:shadow-[inset_0_0_0_1px_var(--color-accent-500)] outline-none placeholder:text-fg-tertiary text-[16px] font-medium'
@@ -55,6 +60,7 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
   const [showDay, setShowDay] = useState(false)
   const [showProgram, setShowProgram] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [showNewExercise, setShowNewExercise] = useState(false)
   const [saveState, setSaveState] = useState<SaveState>('idle')
 
   // ── Otomatik kayıt: değişen programlar kısa bir beklemeyle tek seferde yazılır
@@ -107,7 +113,32 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
     }
   }, [flush])
 
+  // ── Geri alma: art arda gelen küçük değişiklikler (yazı, +/−) tek adım sayılır
+  const undoStack = useRef<Program[]>([])
+  const lastEdit = useRef(0)
+  const [undoCount, setUndoCount] = useState(0)
+
+  const undo = () => {
+    const prev = undoStack.current.pop()
+    if (!prev) return
+    setUndoCount(undoStack.current.length)
+    lastEdit.current = 0
+    setProgramId(prev.id)
+    apply(prev)
+  }
+
   const edit = (next: Program) => {
+    const before = programs.find(p => p.id === next.id)
+    const now = Date.now()
+    if (before && now - lastEdit.current > 700) {
+      undoStack.current = [...undoStack.current.slice(-49), before]
+      setUndoCount(undoStack.current.length)
+    }
+    lastEdit.current = now
+    apply(next)
+  }
+
+  const apply = (next: Program) => {
     setPrograms(ps => ps.map(p => (p.id === next.id ? next : p)))
     dirty.current.set(next.id, next)
     setSaveState('saving')
@@ -117,11 +148,9 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
   const editDay = (patch: Partial<ProgramDay>) => {
     if (!program || !day) return
     const next = { ...day, ...patch }
-    // Son hareketin altında eşleşecek hareket yok
-    next.exercises = next.exercises.map((e, i, all) =>
-      i === all.length - 1 && e.superset_with_next ? { ...e, superset_with_next: false } : e
-    )
-    edit({ ...program, days: program.days.map(d => (d.id === day.id ? next : d)) })
+    next.exercises = fixSupersets(next.exercises)
+    const days = program.days.map(d => (d.id === day.id ? next : d))
+    edit({ ...program, days: 'weekday' in patch ? sortDays(days) : days })
   }
 
   // ── Program işlemleri ─────────────────────────────────────────────
@@ -169,6 +198,8 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
   const deleteProgram = async () => {
     if (!program) return
     dirty.current.delete(program.id)
+    undoStack.current = undoStack.current.filter(p => p.id !== program.id)
+    setUndoCount(undoStack.current.length)
     const { error } = await supabase.from('programs').delete().eq('id', program.id)
     if (error) {
       setSaveState('error')
@@ -194,6 +225,19 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
     }
     edit({ ...program, days: [...program.days, d] })
     setDayId(d.id)
+  }
+
+  const copyProgram = async () => {
+    if (!program) return
+    setShowProgram(false)
+    const err = await createProgram(`${program.name} (kopya)`, program.days.map(cloneDay))
+    if (err) setSaveState('error')
+  }
+
+  const onExerciseSaved = async () => {
+    setShowNewExercise(false)
+    const { data } = await supabase.from('exercises').select('*').order('name')
+    if (data) setExercises(data as Exercise[])
   }
 
   const onPick = (ex: Exercise) => {
@@ -224,6 +268,7 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
     setPicker(null)
   }
 
+  // Seçili hareket başka bir güne taşınmış olabilir (masaüstü panosu)
   const itemIdx = day?.exercises.findIndex(e => e.id === itemId) ?? -1
   const item = itemIdx >= 0 ? day!.exercises[itemIdx] : null
   const nameOf = (e: ProgramExercise) =>
@@ -242,7 +287,29 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
   }
 
   return (
-    <div className="min-h-screen px-3.5 pb-32 flex flex-col gap-3 pt-[calc(env(safe-area-inset-top,0px)+1rem)]">
+    <>
+    {program && (
+      <ProgramBoard
+        program={program}
+        exercises={exercises}
+        muscleGroups={muscleGroups}
+        dayId={day?.id ?? null}
+        itemId={itemId}
+        saveState={saveState}
+        canUndo={undoCount > 0}
+        onSelectDay={setDayId}
+        onSelectItem={setItemId}
+        onEdit={edit}
+        onUndo={undo}
+        onRetry={flush}
+        onAddDay={addDay}
+        onActivate={() => activate(program.id)}
+        onReplace={id => setPicker({ replace: id })}
+        onSettings={() => setShowProgram(true)}
+        onNewExercise={() => setShowNewExercise(true)}
+      />
+    )}
+    <div className={cn(program ? 'lg:hidden' : 'lg:max-w-lg lg:mx-auto', "min-h-screen px-3.5 pb-32 flex flex-col gap-3 pt-[calc(env(safe-area-inset-top,0px)+1rem)]")}>
       <div className="flex items-center gap-2.5">
         <div className="flex-1 min-w-0">
           <h1 className="text-fg font-semibold text-[20px] tracking-[-0.015em] truncate">
@@ -388,7 +455,7 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
       )}
 
       {showDay && day && program && (
-        <Sheet title="Günü düzenle" onClose={() => setShowDay(false)}>
+        <Sheet title="Günü düzenle" onClose={() => setShowDay(false)} mobileOnly>
           <label className="flex flex-col gap-1.5 text-[13px] font-semibold text-fg-tertiary">
             Ad
             <input
@@ -432,6 +499,16 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
             <Trash2 size={15} /> Günü sil
           </Button>
         </Sheet>
+      )}
+
+    </div>
+
+      {showNewExercise && (
+        <AddExerciseModal
+          muscleGroups={muscleGroups}
+          onClose={() => setShowNewExercise(false)}
+          onSaved={onExerciseSaved}
+        />
       )}
 
       {showProgram && program && (
@@ -493,6 +570,9 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
             >
               <Plus size={15} /> Boş program
             </Button>
+            <Button variant="secondary" className="col-span-2" onClick={copyProgram}>
+              <Copy size={15} /> Bu programın kopyasını oluştur
+            </Button>
           </div>
           <Button
             variant={confirmDelete ? 'danger' : 'secondary'}
@@ -519,6 +599,6 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
           onClose={() => setShowImport(false)}
         />
       )}
-    </div>
+    </>
   )
 }

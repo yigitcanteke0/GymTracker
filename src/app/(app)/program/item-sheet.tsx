@@ -2,7 +2,7 @@
 
 import { ArrowDown, ArrowLeftRight, ArrowUp, Link2, Trash2 } from 'lucide-react'
 import type { ProgramExercise } from '@/types'
-import { formatRir } from '@/lib/program'
+import { DEFAULT_REST, formatRir } from '@/lib/program'
 import { Button } from '@/components/ui/button'
 import { Chip } from '@/components/ui/chip'
 import { Sheet } from '@/components/ui/sheet'
@@ -19,6 +19,10 @@ const RIR_OPTIONS: [number | null, number | null][] = [
   [2, 3],
   [3, 3],
 ]
+
+const REST_OPTIONS = [60, 90, 120, 150, 180, 240]
+const restLabel = (s: number) =>
+  `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
 interface ItemSheetProps {
   item: ProgramExercise
@@ -44,7 +48,35 @@ export function ItemSheet({
   onClose,
 }: ItemSheetProps) {
   return (
-    <Sheet title={name} onClose={onClose}>
+    <Sheet title={name} onClose={onClose} mobileOnly>
+      <ItemFields item={item} isLast={isLast} onChange={onChange} />
+
+      <div className="grid grid-cols-2 gap-2">
+        <Button variant="secondary" disabled={isFirst} onClick={() => onMove(-1)}>
+          <ArrowUp size={16} /> Yukarı
+        </Button>
+        <Button variant="secondary" disabled={isLast} onClick={() => onMove(1)}>
+          <ArrowDown size={16} /> Aşağı
+        </Button>
+        <Button variant="secondary" onClick={onReplace}>
+          <ArrowLeftRight size={15} /> Değiştir
+        </Button>
+        <Button variant="secondary" className="text-red-400" onClick={onDelete}>
+          <Trash2 size={15} /> Kaldır
+        </Button>
+      </div>
+    </Sheet>
+  )
+}
+
+/** Telefon panelinde ve masaüstü ayrıntı sütununda ortak. */
+export function ItemFields({
+  item,
+  isLast,
+  onChange,
+}: Pick<ItemSheetProps, 'item' | 'isLast' | 'onChange'>) {
+  return (
+    <>
       <div className="grid grid-cols-2 gap-x-2 gap-y-3">
         <Field label="Set">
           <Stepper
@@ -100,6 +132,32 @@ export function ItemSheet({
         </div>
       </Field>
 
+      <Field label="Dinlenme (dk)">
+        <div className="flex flex-wrap gap-1.5">
+          {REST_OPTIONS.map(r => (
+            <Chip
+              key={r}
+              active={(item.rest_sec ?? DEFAULT_REST) === r}
+              onClick={() => onChange({ rest_sec: r })}
+              className="h-10 tnum"
+            >
+              {restLabel(r)}
+            </Chip>
+          ))}
+        </div>
+      </Field>
+
+      <label className="flex flex-col gap-1.5">
+        <span className="text-[13px] font-semibold text-fg-tertiary">Not</span>
+        <input
+          value={item.note ?? ''}
+          onChange={e => onChange({ note: e.target.value })}
+          maxLength={140}
+          placeholder="Koltuk 4. delik, dar tutuş…"
+          className="w-full h-11 bg-surface-3 text-fg rounded-[12px] px-3.5 shadow-[inset_0_0_0_0.5px_var(--color-border)] focus:shadow-[inset_0_0_0_1px_var(--color-accent-500)] outline-none placeholder:text-fg-tertiary"
+        />
+      </label>
+
       {!isLast && (
         <button
           onClick={() => onChange({ superset_with_next: !item.superset_with_next })}
@@ -116,22 +174,7 @@ export function ItemSheet({
           <span>{item.superset_with_next ? 'Açık' : 'Kapalı'}</span>
         </button>
       )}
-
-      <div className="grid grid-cols-2 gap-2">
-        <Button variant="secondary" disabled={isFirst} onClick={() => onMove(-1)}>
-          <ArrowUp size={16} /> Yukarı
-        </Button>
-        <Button variant="secondary" disabled={isLast} onClick={() => onMove(1)}>
-          <ArrowDown size={16} /> Aşağı
-        </Button>
-        <Button variant="secondary" onClick={onReplace}>
-          <ArrowLeftRight size={15} /> Değiştir
-        </Button>
-        <Button variant="secondary" className="text-red-400" onClick={onDelete}>
-          <Trash2 size={15} /> Kaldır
-        </Button>
-      </div>
-    </Sheet>
+    </>
   )
 }
 

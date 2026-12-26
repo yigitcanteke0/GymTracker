@@ -16,7 +16,7 @@ import { Eyebrow } from '@/components/ui/eyebrow'
 import { Chip } from '@/components/ui/chip'
 import { GlyphTile } from '@/components/glyphs/glyph'
 import { exerciseGlyph } from '@/lib/glyph-map'
-import { AddExerciseModal } from '@/app/exercises/add-exercise-modal'
+import { AddExerciseModal } from './add-exercise-modal'
 
 interface ExercisePickerProps {
   onSelect: (exercise: Exercise, previousSets?: PreviousSet[]) => void
@@ -99,7 +99,7 @@ export function ExercisePicker({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-bg animate-fade-up">
+    <div className="fixed inset-0 z-50 flex flex-col bg-bg animate-fade-up lg:px-[max(1rem,calc(50vw-420px))] lg:pt-4">
       {/* Header */}
       <div className="flex items-center justify-between gap-2.5 px-3.5 pb-2.5 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)]">
         <h2 className="text-[17px] font-semibold text-fg tracking-[-0.01em]">
@@ -249,7 +249,7 @@ function Section({
         {icon}
         <Eyebrow>{label}</Eyebrow>
       </div>
-      <div className="grid grid-cols-2 gap-2">
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-2">
         {exercises.map(e => (
           <ExerciseTile
             key={e.id}

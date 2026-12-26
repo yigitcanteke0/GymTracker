@@ -153,10 +153,10 @@ export function AddExerciseModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end animate-fade-in">
-      <div className="w-full bg-bg rounded-t-3xl shadow-[0_-12px_48px_rgb(0_0_0_/_0.5)] p-5 pt-3 space-y-5 max-h-[92vh] overflow-y-auto animate-slide-up">
+    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end lg:items-center lg:justify-center animate-fade-in">
+      <div className="w-full lg:max-w-lg bg-bg rounded-t-3xl lg:rounded-3xl shadow-[0_-12px_48px_rgb(0_0_0_/_0.5)] p-5 pt-3 space-y-5 max-h-[92vh] overflow-y-auto animate-slide-up">
         {/* Drag handle */}
-        <div className="flex justify-center pb-1">
+        <div className="flex justify-center pb-1 lg:hidden">
           <div className="h-1 w-10 rounded-full bg-fg-quaternary/40" />
         </div>
 

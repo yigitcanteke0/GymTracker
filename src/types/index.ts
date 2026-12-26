@@ -49,6 +49,10 @@ export interface ProgramTarget {
   rir_max: number | null
   /** Listede hemen altındaki hareketle dönüşümlü yapılır. */
   superset_with_next: boolean
+  /** Setler arası dinlenme (sn). Boşsa 90. */
+  rest_sec?: number | null
+  /** Koltuk ayarı, tutuş gibi kısa not. */
+  note?: string
 }
 
 export interface ProgramExercise extends ProgramTarget {

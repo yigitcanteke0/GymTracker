@@ -19,6 +19,8 @@ export const WEEKDAYS = [
 ]
 export const WEEKDAYS_SHORT = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz']
 
+export const DEFAULT_REST = 90
+
 export const newId = () => crypto.randomUUID()
 
 // ── Etiketler ───────────────────────────────────────────────────────
@@ -121,6 +123,8 @@ export function toTarget(e: ProgramExercise): ProgramTarget {
     rir_min: e.rir_min,
     rir_max: e.rir_max,
     superset_with_next: e.superset_with_next,
+    rest_sec: e.rest_sec,
+    note: e.note,
   }
 }
 
@@ -165,6 +169,91 @@ export function mergePlan(
     })
   }
   return [...byOrder.values()].sort((a, b) => a.exercise_order - b.exercise_order)
+}
+
+// ── Düzenleme ───────────────────────────────────────────────────────
+/** Sıradaki hareketi olmayan süper set bağını temizler. */
+export function fixSupersets(list: ProgramExercise[]): ProgramExercise[] {
+  return list.map((e, i) =>
+    i === list.length - 1 && e.superset_with_next ? { ...e, superset_with_next: false } : e
+  )
+}
+
+/** Hareketi çıkarır; onun kurduğu ya da ona kurulan süper set bağı da kopar. */
+function detach(list: ProgramExercise[], idx: number): ProgramExercise[] {
+  return list
+    .map((e, i) => (i === idx - 1 && e.superset_with_next ? { ...e, superset_with_next: false } : e))
+    .filter((_, i) => i !== idx)
+}
+
+/** `toIndex`, taşımadan önceki listeye göre "bu sıranın önüne" demektir. */
+export function moveItem(
+  days: ProgramDay[],
+  itemId: string,
+  toDayId: string,
+  toIndex: number
+): ProgramDay[] {
+  const from = days.find(d => d.exercises.some(e => e.id === itemId))
+  if (!from) return days
+  const idx = from.exercises.findIndex(e => e.id === itemId)
+  const same = from.id === toDayId
+  if (same && (toIndex === idx || toIndex === idx + 1)) return days
+  const item = { ...from.exercises[idx], superset_with_next: false }
+  const at = same && toIndex > idx ? toIndex - 1 : toIndex
+  return days.map(d => {
+    let list = d.exercises
+    if (d.id === from.id) list = detach(list, idx)
+    if (d.id === toDayId) {
+      // Bir süper setin arasına bırakıldıysa üsttekiyle bağ kopar
+      list = list.map((e, i) => (i === at - 1 ? { ...e, superset_with_next: false } : e))
+      list = [...list.slice(0, at), item, ...list.slice(at)]
+    }
+    return list === d.exercises ? d : { ...d, exercises: fixSupersets(list) }
+  })
+}
+
+export function sortDays(days: ProgramDay[]): ProgramDay[] {
+  return [...days].sort((a, b) => (a.weekday ?? 7) - (b.weekday ?? 7))
+}
+
+export function cloneDay(d: ProgramDay): ProgramDay {
+  return { ...d, id: newId(), exercises: d.exercises.map(e => ({ ...e, id: newId() })) }
+}
+
+/** Set başına ~40 sn çalışma + dinlenme, ısınma başına ~60 sn. Yaklaşık dakika. */
+export function estimateMinutes(d: ProgramDay): number {
+  const sec = d.exercises.reduce((a, e) => {
+    const rest = e.superset_with_next ? 0 : e.rest_sec ?? DEFAULT_REST
+    return a + e.sets * (40 + rest) + e.warmup_sets * 60
+  }, 0)
+  return Math.round(sec / 60)
+}
+
+/** parseProgramText'in okuyabildiği biçimde metin. */
+export function programToText(p: { name: string; days: ProgramDay[] }): string {
+  const line = (e: ProgramExercise, name: string) =>
+    `${name}: ${e.sets}x${formatReps(e)}` +
+    (formatRir(e) ? `, ${formatRir(e)}` : '') +
+    (e.warmup_sets ? ` (${e.warmup_sets} ısınma)` : '')
+  const blocks = p.days.map(d => {
+    const rows: string[] = []
+    for (let i = 0; i < d.exercises.length; i++) {
+      const e = d.exercises[i]
+      const names = [e.name]
+      while (
+        d.exercises[i].superset_with_next &&
+        d.exercises[i + 1] &&
+        line(d.exercises[i + 1], '') === line(e, '')
+      ) {
+        names.push(d.exercises[++i].name)
+      }
+      const label = names.length > 1 ? `${names.join(' / ')} (Super Set)` : names[0]
+      rows.push(`${rows.length + 1}. ${line(e, label)}`)
+    }
+    const head = d.weekday !== null ? `${WEEKDAYS[d.weekday]}: ${d.name}` : `${d.name}:`
+    return `${head}\n${rows.join('\n')}`
+  })
+  return [p.name, ...blocks].join('\n\n')
 }
 
 // ── Akış ────────────────────────────────────────────────────────────

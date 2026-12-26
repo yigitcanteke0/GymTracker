@@ -101,6 +101,9 @@ export function SetComposer({
                 </div>
               ) : null}
             </div>
+            {target.note && (
+              <p className="text-[13px] leading-snug text-fg-secondary">{target.note}</p>
+            )}
             {showWarmup && (
               <div className="flex items-center gap-2">
                 <span className="text-[12px] font-semibold text-fg-tertiary">Isınma</span>

@@ -54,7 +54,7 @@ export function FloatingBack() {
       onClick={handleBack}
       aria-label="Geri"
       className={cn(
-        'fixed z-[50] w-14 h-14 rounded-full flex items-center justify-center',
+        'lg:hidden fixed z-[50] w-14 h-14 rounded-full flex items-center justify-center',
         'bg-surface-elevated text-fg shadow-[0_8px_24px_rgb(0_0_0_/_0.5),inset_0_0_0_0.5px_var(--color-border)]',
         'transition-all duration-200 active:scale-[0.92]',
         // FAB sağ-alttaysa (right-4 = 16px, w-14 = 56px), bu onun hemen
