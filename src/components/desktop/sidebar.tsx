@@ -36,7 +36,7 @@ export function DesktopSidebar() {
   }
 
   return (
-    <aside className="hidden lg:flex fixed inset-y-0 left-0 z-[20] w-[224px] flex-col px-3 py-5 bg-[#080d18] border-r border-border">
+    <aside className="hidden lg:flex fixed inset-y-0 left-0 z-[20] w-[224px] flex-col px-3 py-5 bg-sidebar border-r border-border">
       <Link href="/" className="flex items-center gap-2.5 px-3 mb-7">
         <span className="h-8 w-8 rounded-[10px] bg-accent-600 flex items-center justify-center">
           <Dumbbell size={16} strokeWidth={2.4} />

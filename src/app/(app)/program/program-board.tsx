@@ -615,7 +615,9 @@ function MuscleMatrix({
                     )}
                     style={
                       n > 0
-                        ? { background: `rgb(45 111 176 / ${0.35 + 0.65 * (n / max)})` }
+                        ? {
+                            background: `color-mix(in srgb, var(--color-heat) ${Math.round(35 + 65 * (n / max))}%, transparent)`,
+                          }
                         : undefined
                     }
                   >

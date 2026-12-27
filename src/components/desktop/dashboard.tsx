@@ -138,7 +138,7 @@ export function DesktopDashboard({
                       style={{ width: `${(m.plan / maxMuscle) * 100}%` }}
                     />
                     <span
-                      className="absolute inset-y-0 left-0 rounded-[4px] bg-[#4f8fd0]"
+                      className="absolute inset-y-0 left-0 rounded-[4px] bg-chart"
                       style={{ width: `${(m.done / maxMuscle) * 100}%` }}
                     />
                   </span>

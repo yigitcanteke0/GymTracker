@@ -4,6 +4,8 @@ import { FloatingNav } from "@/components/ui/floating-nav";
 import { FloatingBack } from "@/components/ui/floating-back";
 import { ConnectionIndicator } from "@/components/ui/connection-indicator";
 import { ServiceWorkerRegister } from "@/components/pwa/service-worker-register";
+import { ThemeSync } from "@/components/ui/theme-sync";
+import { THEME_SCRIPT } from "@/lib/theme";
 import "./globals.css";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist" });
@@ -47,12 +49,16 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="tr" className={`${geist.variable} h-full`}>
+    <html lang="tr" className={`${geist.variable} h-full`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
       <body className="min-h-full bg-bg text-fg antialiased">
         <ConnectionIndicator />
         {children}
         <FloatingBack />
         <FloatingNav />
+        <ThemeSync />
         <ServiceWorkerRegister />
       </body>
     </html>

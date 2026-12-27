@@ -157,7 +157,7 @@ function CalendarStrip({ days }: { days: number[] }) {
                   background:
                     i === 0
                       ? 'var(--color-surface-3)'
-                      : `oklch(${0.4 + i * 0.08} 0.12 245)`,
+                      : `oklch(${0.4 + i * 0.08} 0.12 var(--heat-hue))`,
                 }}
                 className="w-2 h-2 rounded-sm shadow-[inset_0_0_0_0.5px_var(--color-border)]"
               />
@@ -177,7 +177,7 @@ function CalendarStrip({ days }: { days: number[] }) {
               background:
                 intensity === 0
                   ? 'var(--color-surface-3)'
-                  : `oklch(${0.4 + intensity * 0.08} 0.12 245)`,
+                  : `oklch(${0.4 + intensity * 0.08} 0.12 var(--heat-hue))`,
             }}
             className="aspect-square rounded-[4px] shadow-[inset_0_0_0_0.5px_var(--color-border)]"
           />

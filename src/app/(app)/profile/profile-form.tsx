@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client'
 import { withRetry } from '@/lib/retry'
 import { Button } from '@/components/ui/button'
 import { Eyebrow } from '@/components/ui/eyebrow'
+import { ThemePicker } from './theme-picker'
 
 interface ProfileFormProps {
   email: string
@@ -143,6 +144,8 @@ export function ProfileForm({
             {saving ? 'Kaydediliyor…' : 'Değişiklikleri Kaydet'}
           </Button>
         </form>
+
+        <ThemePicker />
       </div>
     </div>
   )

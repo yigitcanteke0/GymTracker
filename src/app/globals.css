@@ -2,7 +2,10 @@
 
 @theme inline {
   --font-sans: var(--font-geist);
+}
 
+/* inline DEĞİL: sınıflar değişkene bağlı kalsın ki [data-theme] ezebilsin */
+@theme static {
   /* Base — dark navy + white */
   --color-bg: #050810;
   --color-surface: rgb(20 28 42 / 0.6);
@@ -10,6 +13,7 @@
   --color-surface-2: rgb(28 38 56 / 0.55);
   --color-surface-3: rgb(40 52 76 / 0.45);
   --color-surface-elevated: #131a28;
+  --color-sidebar: #080d18;
 
   --color-border: rgb(56 72 100 / 0.5);
   --color-border-2: rgb(80 100 140 / 0.7);
@@ -37,6 +41,10 @@
   --color-accent-row: rgb(0 14 34 / 0.5);
   --color-accent-border: rgb(0 56 118 / 0.27);
 
+  /* Grafikler */
+  --color-chart: #4f8fd0;
+  --color-heat: #2d6fb0;
+
   /* Status */
   --color-success: #16a34a;
   --color-danger: #dc2626;
@@ -57,6 +65,48 @@
   /* Shadow accents */
   --shadow-accent: 0 6px 16px -4px var(--color-accent-950);
   --shadow-accent-lg: 0 8px 24px -8px var(--color-accent-950);
+}
+
+/* Kırmızı tema — aynı basamaklar, sıcak siyah zemin. Silme/hata renkleri
+   vurguyla karışmasın diye turuncuya kayar. */
+:root[data-theme='red'] {
+  --color-bg: #0d0506;
+  --color-surface: rgb(44 22 25 / 0.6);
+  --color-surface-dim: rgb(44 22 25 / 0.35);
+  --color-surface-2: rgb(58 30 34 / 0.55);
+  --color-surface-3: rgb(78 42 47 / 0.45);
+  --color-surface-elevated: #241315;
+  --color-sidebar: #14090a;
+
+  --color-border: rgb(104 58 64 / 0.5);
+  --color-border-2: rgb(144 84 92 / 0.7);
+
+  --color-fg-secondary: #e6d5d7;
+  --color-fg-tertiary: #ab8c90;
+  --color-fg-quaternary: #7d6165;
+
+  --color-tile-bg: rgb(68 20 26 / 0.55);
+  --color-tile-border: rgb(240 184 190 / 0.06);
+
+  --color-accent-300: #eb9a9f;
+  --color-accent-400: #dd5560;
+  --color-accent-500: #c4202e;
+  --color-accent-600: #a3131f;
+  --color-accent-700: #780c16;
+  --color-accent-900: #48070d;
+  --color-accent-950: #2a0408;
+
+  --color-accent-soft: rgb(42 4 8 / 0.8);
+  --color-accent-row: rgb(42 4 8 / 0.5);
+  --color-accent-border: rgb(163 19 31 / 0.27);
+
+  --color-chart: #e0606a;
+  --color-heat: #cf2f3d;
+  --heat-hue: 20;
+
+  --color-danger: #c2410c;
+  --color-red-400: #fb923c;
+  --color-red-600: #c2410c;
 }
 
 @utility tnum {
@@ -86,6 +136,7 @@
 
 html {
   color-scheme: dark;
+  --heat-hue: 245;
 }
 
 html, body {
@@ -98,7 +149,7 @@ html, body {
 }
 
 ::selection {
-  background-color: rgb(0 56 118 / 0.45);
+  background-color: color-mix(in srgb, var(--color-accent-600) 45%, transparent);
   color: #fff;
 }
 

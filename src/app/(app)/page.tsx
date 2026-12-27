@@ -202,7 +202,7 @@ export default async function DashboardPage() {
           className="absolute inset-0 opacity-40 pointer-events-none"
           style={{
             backgroundImage:
-              'radial-gradient(circle at 20% 30%, rgb(31 90 151 / 0.15), transparent 50%)',
+              'radial-gradient(circle at 20% 30%, color-mix(in srgb, var(--color-accent-500) 15%, transparent), transparent 50%)',
           }}
         />
         <div
@@ -349,7 +349,7 @@ function UnauthedSplash() {
         className="absolute inset-x-0 top-0 h-[420px] pointer-events-none"
         style={{
           background:
-            'radial-gradient(80% 60% at 50% 0%, rgb(0 56 118 / 0.35) 0%, transparent 70%)',
+            'radial-gradient(80% 60% at 50% 0%, color-mix(in srgb, var(--color-accent-600) 35%, transparent) 0%, transparent 70%)',
         }}
       />
 
@@ -391,7 +391,7 @@ function UnauthedSplash() {
             className="absolute inset-0 opacity-40 pointer-events-none"
             style={{
               backgroundImage:
-                'radial-gradient(circle at 80% 10%, rgb(31 90 151 / 0.25), transparent 50%)',
+                'radial-gradient(circle at 80% 10%, color-mix(in srgb, var(--color-accent-500) 25%, transparent), transparent 50%)',
             }}
           />
           <div className="relative p-5">

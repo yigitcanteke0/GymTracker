@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { nf } from '@/lib/training'
 
-const MARK = '#4f8fd0'
+const MARK = 'var(--color-chart)'
 
 function useWidth() {
   const ref = useRef<HTMLDivElement>(null)
