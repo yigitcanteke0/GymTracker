@@ -1,74 +1,109 @@
-// Minimal service worker — enables PWA installability + lightweight offline
-// shell for static assets. The app's main offline-resilience strategy lives
-// in src/lib/retry.ts and src/lib/active-workout-cache.ts; this SW is just
-// the "static fallback" tier.
+// Uygulama kabuğunu telefonda tutar: açılış ve sayfa geçişleri ağ beklemez,
+// internet yokken de çalışır. Veriler burada değil, IndexedDB'dedir (src/lib/store).
 
-const CACHE = 'gymtracker-v1'
+const CACHE = 'gymtracker-v2'
+const SHELL = '/'
+const EXTRAS = ['/manifest.webmanifest', '/icon', '/icon1', '/apple-icon', '/favicon.ico']
+// Tek kabuktan açılan adresler; /login ve /signup ağdan gelir
+const APP = /^\/(program|history|exercises|progress|profile|workout\/[^/]+)?$/
 
-self.addEventListener('install', (event) => {
-  // Activate immediately on first install / SW update
+const assetsIn = text =>
+  [...new Set(text.match(/(?:\/_next\/)?static\/[^"'\\\s)<>]+\.(?:js|css|woff2?)(?:\?[^"'\\\s)<>&]*)?/g) ?? [])].map(p =>
+    p.startsWith('/') ? p : `/_next/${p}`
+  )
+
+/** Yeni kabuğu, bütün dosyaları indikten sonra eskisinin yerine koyar. */
+async function updateShell() {
+  const cache = await caches.open(CACHE)
+  const res = await fetch(SHELL, { cache: 'no-store', credentials: 'same-origin' })
+  if (!res.ok || res.redirected || !(res.headers.get('content-type') ?? '').includes('text/html'))
+    return false
+  const html = await res.clone().text()
+  // Salon wifi'ının giriş sayfası gibi yabancı yanıtlar kabuk olmasın
+  if (!html.includes('/_next/static/')) return false
+  const old = await cache.match(SHELL)
+  const before = old ? await old.text() : ''
+  if (before === html) return false
+
+  const wanted = new Set(assetsIn(html))
+  const load = async path => {
+    let hit = await cache.match(path)
+    if (!hit) {
+      hit = await fetch(path)
+      if (!hit.ok) throw new Error(path)
+      await cache.put(path, hit.clone())
+    }
+    return hit
+  }
+  await Promise.all([...wanted].map(load))
+  // Yazı tipleri CSS dosyalarının içinden gelir
+  for (const css of [...wanted].filter(p => /\.css/.test(p))) {
+    const text = await (await load(css)).text()
+    for (const [, url] of text.matchAll(/url\(["']?([^"')]+\.woff2?[^"')]*)/g)) {
+      const path = new URL(url, new URL(css, self.location.origin)).pathname
+      wanted.add(path)
+      await load(path)
+    }
+  }
+  await Promise.all(EXTRAS.map(p => cache.add(p).catch(() => {})))
+  await cache.put(SHELL, res)
+
+  // Açık sekmeler eski dosyalara hâlâ ihtiyaç duyabilir: bir önceki sürüm kalır
+  const keep = new Set([...wanted, ...assetsIn(before), SHELL, ...EXTRAS].map(p => p.split('?')[0]))
+  for (const req of await cache.keys()) {
+    if (!keep.has(new URL(req.url).pathname)) await cache.delete(req)
+  }
+  return !!before
+}
+
+self.addEventListener('install', event => {
   self.skipWaiting()
-  event.waitUntil(caches.open(CACHE))
+  event.waitUntil(updateShell())
 })
 
-self.addEventListener('activate', (event) => {
-  // Wipe old caches, then take control of open tabs
+self.addEventListener('activate', event => {
   event.waitUntil(
     (async () => {
-      const keys = await caches.keys()
-      await Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))
+      for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k)
       await self.clients.claim()
     })()
   )
 })
 
-self.addEventListener('fetch', (event) => {
+self.addEventListener('message', event => {
+  if (event.data !== 'check') return
+  event.waitUntil(
+    updateShell()
+      .then(changed => changed && event.source?.postMessage('updated'))
+      .catch(() => {})
+  )
+})
+
+self.addEventListener('fetch', event => {
   const req = event.request
   if (req.method !== 'GET') return
-
   const url = new URL(req.url)
-
-  // Don't try to cache Supabase, Vercel internals, third-party fonts, etc.
   if (url.origin !== self.location.origin) return
 
-  // Stale-while-revalidate for Next.js static assets — fast repeat loads
-  if (url.pathname.startsWith('/_next/static/')) {
+  if (req.mode === 'navigate') {
+    if (!APP.test(url.pathname)) return
     event.respondWith(
-      caches.open(CACHE).then(async (cache) => {
-        const cached = await cache.match(req)
-        const fetchPromise = fetch(req)
-          .then((resp) => {
-            if (resp && resp.ok) cache.put(req, resp.clone())
-            return resp
-          })
-          .catch(() => cached)
-        return cached || fetchPromise
-      })
+      caches.match(SHELL, { cacheName: CACHE }).then(hit => hit ?? fetch(req))
     )
     return
   }
 
-  // Cache the generated icons + manifest — needed for splash/install UI
-  if (
-    url.pathname === '/manifest.webmanifest' ||
-    url.pathname === '/icon' ||
-    url.pathname === '/icon1' ||
-    url.pathname === '/apple-icon' ||
-    url.pathname === '/favicon.ico'
-  ) {
+  // Dosya adları içeriğe göre değişir; bir kez inen dosya bayatlamaz
+  if (url.pathname.startsWith('/_next/static/') || EXTRAS.includes(url.pathname)) {
     event.respondWith(
-      caches.open(CACHE).then(async (cache) => {
-        const cached = await cache.match(req)
-        const fetchPromise = fetch(req)
-          .then((resp) => {
-            if (resp && resp.ok) cache.put(req, resp.clone())
-            return resp
-          })
-          .catch(() => cached)
-        return cached || fetchPromise
-      })
+      (async () => {
+        const cache = await caches.open(CACHE)
+        const hit = await cache.match(req, { ignoreSearch: true })
+        if (hit) return hit
+        const res = await fetch(req)
+        if (res.ok) cache.put(req, res.clone())
+        return res
+      })()
     )
-    return
   }
-  // Everything else: network-first, no cache. The app's UI handles offline.
 })

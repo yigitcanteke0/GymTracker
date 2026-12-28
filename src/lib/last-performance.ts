@@ -1,5 +1,5 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
 import type { WeightUnit } from '@/types'
+import type { SetRow } from '@/lib/training'
 import { toCanonicalKg } from '@/lib/weight'
 
 export interface PreviousSet {
@@ -19,61 +19,35 @@ export interface LastPerformance {
 export type LastPerformanceMap = Record<string, LastPerformance>
 
 /**
- * Her egzersiz için, kullanıcının en son yaptığı antrenmandaki setleri döner.
- * En çok 500 set fetch edilir (RLS ile sadece auth.uid()'ye ait olanlar gelir).
- *
- * `excludeWorkoutId` verilirse o antrenmana ait setler atlanır — aktif/devam eden
- * bir antrenmanda "önceki performans" göstermek için kullanılır.
+ * Her egzersiz için, en son yapıldığı antrenmandaki çalışma setleri.
+ * `excludeWorkoutId` devam eden antrenmanı "önceki performans"tan ayırır.
  */
-export async function fetchLastPerformanceMap(
-  supabase: SupabaseClient,
-  options: { excludeWorkoutId?: string | null; limit?: number } = {}
-): Promise<LastPerformanceMap> {
-  const { excludeWorkoutId, limit = 500 } = options
-  let query = supabase
-    .from('workout_sets')
-    .select(
-      'exercise_id, workout_id, set_number, weight_kg, weight_unit, reps, rir, completed_at'
-    )
-    .neq('set_type', 'warmup')
-    .order('completed_at', { ascending: false })
-    .limit(limit)
-
-  if (excludeWorkoutId) {
-    query = query.neq('workout_id', excludeWorkoutId)
-  }
-
-  const { data } = await query
-
+export function lastPerformanceMap(
+  sets: SetRow[],
+  excludeWorkoutId?: string | null
+): LastPerformanceMap {
   const map: LastPerformanceMap = {}
-
-  for (const set of data ?? []) {
-    const eid = set.exercise_id as string
-    if (!eid) continue
-    if (!map[eid]) {
-      map[eid] = {
-        workoutId: set.workout_id,
-        workoutDate: set.completed_at,
-        sets: [],
-      }
-    }
-    if (map[eid].workoutId === set.workout_id) {
-      map[eid].sets.push({
-        weight_kg: Number(set.weight_kg),
-        weight_unit: (set.weight_unit as WeightUnit) ?? 'kg',
-        reps: set.reps ?? 0,
-        rir: set.rir,
-        set_number: set.set_number,
-      })
-    }
+  const recent = sets
+    .filter(s => s.set_type !== 'warmup' && s.workout_id !== excludeWorkoutId)
+    .sort((a, b) => Date.parse(b.completed_at) - Date.parse(a.completed_at))
+  for (const s of recent) {
+    const perf = (map[s.exercise_id] ??= {
+      workoutId: s.workout_id,
+      workoutDate: s.completed_at,
+      sets: [],
+    })
+    if (perf.workoutId !== s.workout_id) continue
+    perf.sets.push({
+      weight_kg: s.weight_kg,
+      weight_unit: s.weight_unit ?? 'kg',
+      reps: s.reps ?? 0,
+      rir: s.rir,
+      set_number: s.set_number,
+    })
   }
-
-  for (const eid in map) {
-    map[eid].sets = dropUnmarkedWarmups(
-      map[eid].sets.sort((a, b) => a.set_number - b.set_number)
-    )
+  for (const perf of Object.values(map)) {
+    perf.sets = dropUnmarkedWarmups(perf.sets.sort((a, b) => a.set_number - b.set_number))
   }
-
   return map
 }
 

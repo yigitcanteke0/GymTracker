@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import Link from 'next/link'
+import { Link } from '@/lib/nav'
 import { Play } from 'lucide-react'
 import { formatMinutes } from '@/lib/utils'
 
@@ -23,7 +23,6 @@ export function ActiveWorkoutBanner({ workoutName, startedAt, setCount }: Active
   return (
     <Link
       href="/workout/active"
-      prefetch
       className="rounded-[18px] p-4 bg-accent-600 text-white flex flex-col gap-4 transition-transform active:scale-[0.99]"
     >
       <span>

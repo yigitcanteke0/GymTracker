@@ -1,51 +1,77 @@
 'use client'
 
-import { WifiOff, RefreshCcw } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import { usePathname } from 'next/navigation'
+import { CloudOff, RefreshCcw, TriangleAlert } from 'lucide-react'
 import { useOnline } from '@/hooks/use-online'
+import { dismissRejected, useStore } from '@/lib/store'
 
-/**
- * Global offline indicator. Shows a thin banner at the top when offline,
- * and a transient "Yeniden bağlandı" toast when connectivity returns
- * (useful confirmation when user has been offline for a while).
- */
+const pill =
+  'pointer-events-auto min-h-10 px-4 py-2 rounded-full bg-surface-elevated shadow-[inset_0_0_0_0.5px_var(--color-border-2),0_6px_20px_rgb(0_0_0_/_0.45)] text-[13.5px] font-medium text-fg-secondary flex items-center gap-2 animate-fade-up'
+
+/** Alt menünün üstünde tek satırlık durum: çevrimdışı, oturum, yeni sürüm. */
 export function ConnectionIndicator() {
   const online = useOnline()
-  const [wasOffline, setWasOffline] = useState(false)
-  const [showReconnect, setShowReconnect] = useState(false)
+  const pathname = usePathname()
+  const { data, queue, needsLogin, rejected } = useStore()
+  const [updated, setUpdated] = useState(false)
 
   useEffect(() => {
-    if (!online) {
-      setWasOffline(true)
-      setShowReconnect(false)
-      return
+    const onMessage = (e: MessageEvent) => {
+      if (e.data === 'updated') setUpdated(true)
     }
-    if (wasOffline) {
-      setShowReconnect(true)
-      const t = setTimeout(() => setShowReconnect(false), 2400)
-      return () => clearTimeout(t)
-    }
-  }, [online, wasOffline])
+    navigator.serviceWorker?.addEventListener('message', onMessage)
+    return () => navigator.serviceWorker?.removeEventListener('message', onMessage)
+  }, [])
 
-  if (!online) {
-    return (
-      <div className="fixed top-0 left-0 right-0 z-[60] bg-amber-600/95 text-white px-4 pb-1.5 pt-[calc(env(safe-area-inset-top,0px)+0.375rem)] text-[12px] font-semibold flex items-center justify-center gap-1.5 shadow-lg">
-        <WifiOff size={13} strokeWidth={2.2} />
-        <span>
-          Bağlantı yok — değişiklikler bağlantı kurulunca senkronize olur
-        </span>
-      </div>
+  // Canlı giriş ekranı durumu kendi başlığında gösterir, alttaki tuşlar örtülmesin
+  if (!data || pathname === '/workout/active') return null
+
+  let body: React.ReactNode = null
+  if (rejected) {
+    body = (
+      <button onClick={dismissRejected} className={pill}>
+        <TriangleAlert size={15} className="text-amber-400 shrink-0" />
+        Bir değişiklik sunucuya kaydedilemedi. Tamam
+      </button>
+    )
+  } else if (!online) {
+    body = (
+      <p className={pill}>
+        <CloudOff size={15} className="text-amber-400 shrink-0" />
+        {queue.length > 0
+          ? 'Çevrimdışı. Değişikliklerin telefonda kayıtlı'
+          : 'Çevrimdışı. Kullanmaya devam edebilirsin'}
+      </p>
+    )
+  } else if (needsLogin) {
+    body = (
+      <a href="/login" className={pill}>
+        <TriangleAlert size={15} className="text-amber-400 shrink-0" />
+        Eşitleme için yeniden giriş yap
+      </a>
+    )
+  } else if (updated) {
+    body = (
+      <button onClick={() => window.location.reload()} className={pill}>
+        <RefreshCcw size={15} className="shrink-0" />
+        Yeni sürüm hazır. Yenile
+      </button>
     )
   }
+  if (!body) return null
 
-  if (showReconnect) {
-    return (
-      <div className="fixed top-0 left-0 right-0 z-[60] bg-success/95 text-white px-4 pb-1.5 pt-[calc(env(safe-area-inset-top,0px)+0.375rem)] text-[12px] font-semibold flex items-center justify-center gap-1.5 shadow-lg animate-fade-up">
-        <RefreshCcw size={13} strokeWidth={2.2} />
-        <span>Yeniden bağlandı — senkronize ediliyor</span>
-      </div>
-    )
-  }
-
-  return null
+  const nav = !pathname.startsWith('/workout')
+  return (
+    <div
+      role="status"
+      className={`fixed inset-x-0 z-[45] px-4 flex justify-center pointer-events-none lg:left-[224px] lg:bottom-6 ${
+        nav
+          ? 'bottom-[calc(env(safe-area-inset-bottom,0px)+58px+0.75rem)]'
+          : 'bottom-[calc(env(safe-area-inset-bottom,0px)+0.75rem)]'
+      }`}
+    >
+      {body}
+    </div>
+  )
 }

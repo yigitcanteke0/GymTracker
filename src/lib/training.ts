@@ -1,4 +1,3 @@
-import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Exercise, MuscleGroup, SetType, WeightUnit, Workout } from '@/types'
 import { KG_PER_LBS, setVolumeKg, toCanonicalKg } from '@/lib/weight'
 import { istanbulWeekStart } from '@/lib/program'
@@ -14,6 +13,7 @@ export interface SetRow {
   reps: number | null
   rir: number | null
   set_type: SetType
+  completed_at: string
 }
 
 export interface TrainingData {
@@ -24,48 +24,6 @@ export interface TrainingData {
   warmups: SetRow[]
   exercises: Exercise[]
   muscleGroups: MuscleGroup[]
-}
-
-const PAGE = 1000 // PostgREST'in tek istekteki satır sınırı
-
-async function fetchAllSets(supabase: SupabaseClient): Promise<SetRow[]> {
-  const out: SetRow[] = []
-  for (let from = 0; ; from += PAGE) {
-    const { data } = await supabase
-      .from('workout_sets')
-      .select('id, workout_id, exercise_id, exercise_order, set_number, weight_kg, weight_unit, reps, rir, set_type')
-      .order('id')
-      .range(from, from + PAGE - 1)
-    out.push(...((data ?? []) as SetRow[]))
-    if (!data || data.length < PAGE) break
-  }
-  return out
-    .map(s => ({ ...s, weight_kg: Number(s.weight_kg) }))
-    .sort((a, b) => a.exercise_order - b.exercise_order || a.set_number - b.set_number)
-}
-
-export async function fetchTraining(supabase: SupabaseClient): Promise<TrainingData> {
-  const [{ data: workouts }, sets, { data: exercises }, { data: muscleGroups }] =
-    await Promise.all([
-      supabase
-        .from('workouts')
-        .select('*')
-        .not('finished_at', 'is', null)
-        .order('started_at', { ascending: false }),
-      fetchAllSets(supabase),
-      supabase.from('exercises').select('*, muscle_group:muscle_groups(*)').order('name'),
-      supabase.from('muscle_groups').select('*').order('name'),
-    ])
-  const withSets = new Set(sets.map(s => s.workout_id))
-  const done = ((workouts ?? []) as Workout[]).filter(w => withSets.has(w.id))
-  const doneIds = new Set(done.map(w => w.id))
-  return {
-    workouts: done,
-    sets: sets.filter(s => doneIds.has(s.workout_id) && s.set_type !== 'warmup'),
-    warmups: sets.filter(s => doneIds.has(s.workout_id) && s.set_type === 'warmup'),
-    exercises: (exercises ?? []) as Exercise[],
-    muscleGroups: (muscleGroups ?? []) as MuscleGroup[],
-  }
 }
 
 export const setVolume = (s: SetRow) => setVolumeKg(s.weight_kg, s.reps ?? 0, s.weight_unit)

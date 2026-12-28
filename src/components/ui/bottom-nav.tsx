@@ -1,6 +1,6 @@
 'use client'
 
-import Link from 'next/link'
+import { Link } from '@/lib/nav'
 import { usePathname } from 'next/navigation'
 import { ClipboardList, Dumbbell, History, Home, User } from 'lucide-react'
 import { cn } from '@/lib/utils'

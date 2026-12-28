@@ -1,4 +1,4 @@
-import Link from 'next/link'
+import { Link } from '@/lib/nav'
 import { Check, Play } from 'lucide-react'
 import type { Program, ProgramDay } from '@/types'
 import { estimateMinutes, formatReps, formatTarget } from '@/lib/program'

@@ -26,12 +26,11 @@ export default function LoginPage() {
       setLoading(false)
     } else {
       router.push('/')
-      router.refresh()
     }
   }
 
   return (
-    <div className="min-h-screen bg-bg flex flex-col items-center justify-center px-6">
+    <div className="min-h-dvh bg-bg flex flex-col items-center justify-center px-6">
       <div className="w-full max-w-sm space-y-9">
         <div className="text-center space-y-3">
           <div className="h-14 w-14 rounded-2xl bg-accent-600 mx-auto flex items-center justify-center shadow-[0_8px_24px_-8px_var(--color-accent-950)]">

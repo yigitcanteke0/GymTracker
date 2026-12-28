@@ -1,11 +1,12 @@
 'use client'
 
-import { useState, useEffect, useCallback, useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import { Search, X, Plus } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
-import type { Exercise, MuscleGroup } from '@/types'
+import { useData } from '@/lib/store'
+import { trainingOf } from '@/lib/store/select'
+import type { Exercise } from '@/types'
 import {
-  fetchLastPerformanceMap,
+  lastPerformanceMap,
   summarizeLastPerformance,
   type LastPerformanceMap,
   type PreviousSet,
@@ -26,35 +27,14 @@ export function ExercisePicker({
   excludeWorkoutId,
 }: ExercisePickerProps) {
   const [query, setQuery] = useState('')
-  const [exercises, setExercises] = useState<Exercise[]>([])
-  const [muscleGroups, setMuscleGroups] = useState<MuscleGroup[]>([])
-  const [lastPerfMap, setLastPerfMap] = useState<LastPerformanceMap>({})
+  const data = useData()
+  const { exercises, muscleGroups } = trainingOf(data)
+  const lastPerfMap = useMemo(
+    () => lastPerformanceMap(data.sets, excludeWorkoutId),
+    [data.sets, excludeWorkoutId]
+  )
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
   const [showAdd, setShowAdd] = useState(false)
-
-  const supabase = createClient()
-
-  const fetchData = useCallback(async () => {
-    setLoading(true)
-    const [{ data: ex }, { data: mg }, perfMap] = await Promise.all([
-      supabase
-        .from('exercises')
-        .select('*, muscle_group:muscle_groups(*)')
-        .order('name'),
-      supabase.from('muscle_groups').select('*').order('name'),
-      fetchLastPerformanceMap(supabase, { excludeWorkoutId }),
-    ])
-
-    setExercises(ex ?? [])
-    setMuscleGroups(mg ?? [])
-    setLastPerfMap(perfMap)
-    setLoading(false)
-  }, [supabase, excludeWorkoutId])
-
-  useEffect(() => {
-    fetchData()
-  }, [fetchData])
 
   // Son kullanılan egzersizler — workoutDate DESC
   const recentIds = useMemo(
@@ -66,22 +46,13 @@ export function ExercisePicker({
     [lastPerfMap]
   )
 
-  const filtered = useMemo(
-    () =>
-      exercises.filter(e => {
-        const matchesQuery = e.name.toLowerCase().includes(query.toLowerCase())
-        const matchesGroup = !selectedGroup || e.muscle_group_id === selectedGroup
-        return matchesQuery && matchesGroup
-      }),
-    [exercises, query, selectedGroup]
+  const filtered = exercises.filter(
+    e =>
+      e.name.toLowerCase().includes(query.toLowerCase()) &&
+      (!selectedGroup || e.muscle_group_id === selectedGroup)
   )
-
-  const recentExercises = useMemo(() => {
-    const map = new Map(filtered.map(e => [e.id, e]))
-    return recentIds
-      .map(id => map.get(id))
-      .filter((e): e is Exercise => !!e)
-  }, [recentIds, filtered])
+  const byId = new Map(filtered.map(e => [e.id, e]))
+  const recentExercises = recentIds.flatMap(id => byId.get(id) ?? [])
 
   const recentSet = new Set(recentExercises.map(e => e.id))
   const rest = filtered.filter(e => !recentSet.has(e.id))
@@ -154,14 +125,8 @@ export function ExercisePicker({
       </div>
 
       {/* Grid list */}
-      <div className="flex-1 overflow-y-auto px-3.5 pb-8">
-        {loading ? (
-          <div className="space-y-2">
-            {[...Array(8)].map((_, i) => (
-              <div key={i} className="h-[52px] rounded-[14px] bg-surface-dim animate-pulse" />
-            ))}
-          </div>
-        ) : filtered.length === 0 ? (
+      <div className="flex-1 overflow-y-auto px-3.5 pb-[calc(env(safe-area-inset-bottom,0px)+1.5rem)]">
+        {filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-2 py-16 text-fg-tertiary">
             <Search size={28} className="text-fg-quaternary" />
             <p className="text-sm">Eşleşen hareket yok. + ile ekleyebilirsin.</p>
@@ -192,10 +157,7 @@ export function ExercisePicker({
         <AddExerciseModal
           muscleGroups={muscleGroups}
           onClose={() => setShowAdd(false)}
-          onSaved={() => {
-            setShowAdd(false)
-            fetchData()
-          }}
+          onSaved={() => setShowAdd(false)}
         />
       )}
     </div>

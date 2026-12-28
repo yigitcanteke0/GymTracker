@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import Link from 'next/link'
+import { Link } from '@/lib/nav'
 import { Check, ChevronRight, Play } from 'lucide-react'
 import type { ProgramDay } from '@/types'
 import { formatTarget } from '@/lib/program'

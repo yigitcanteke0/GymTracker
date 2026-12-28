@@ -1,0 +1,140 @@
+'use client'
+
+import { useState } from 'react'
+import { Check, LogOut, User } from 'lucide-react'
+import { leaveApp } from '@/lib/leave'
+import { useData, write } from '@/lib/store'
+import { Button } from '@/components/ui/button'
+import { Eyebrow } from '@/components/ui/eyebrow'
+import { ThemePicker } from './theme-picker'
+import { HistoryExportButton } from './export-button'
+
+const text = (v: unknown) => (typeof v === 'string' ? v : '')
+
+export function ProfileView() {
+  const { email, meta, userId } = useData()
+  const full = text(meta.full_name).split(' ')
+  const savedFirst = text(meta.first_name) || full[0]
+  const savedLast = text(meta.last_name) || full.slice(1).join(' ')
+
+  // null: kutuya dokunulmadı, hesaptaki değer gösterilir
+  const [first, setFirstName] = useState<string | null>(null)
+  const [last, setLastName] = useState<string | null>(null)
+  const firstName = first ?? savedFirst
+  const lastName = last ?? savedLast
+  const [error, setError] = useState('')
+  const [leaveError, setLeaveError] = useState('')
+  const [savedAt, setSavedAt] = useState<number | null>(null)
+
+  const dirty =
+    firstName.trim() !== savedFirst.trim() || lastName.trim() !== savedLast.trim()
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault()
+    const fn = firstName.trim()
+    const ln = lastName.trim()
+    if (!fn) {
+      setError('Adın boş kalamaz')
+      return
+    }
+    setError('')
+    write({
+      table: 'profile',
+      kind: 'update',
+      id: userId,
+      values: { first_name: fn, last_name: ln, full_name: `${fn} ${ln}`.trim() },
+    })
+    setFirstName(null)
+    setLastName(null)
+    setSavedAt(Date.now())
+    setTimeout(() => setSavedAt(null), 2200)
+  }
+
+  return (
+    <div className="min-h-dvh bg-bg flex flex-col pb-32">
+      <h1 className="px-5 pt-[calc(env(safe-area-inset-top,0px)+1rem)] mx-auto w-full max-w-md text-[26px] font-semibold tracking-[-0.02em]">
+        Profil
+      </h1>
+
+      <div className="flex-1 px-5 pt-2 mx-auto w-full max-w-md">
+        {/* Identity tile */}
+        <div className="flex items-center gap-3 mb-7 mt-2">
+          <div className="h-14 w-14 rounded-2xl bg-accent-600 flex items-center justify-center shadow-[inset_0_1px_0_rgb(255_255_255_/_0.18),0_6px_16px_-4px_var(--color-accent-950)]">
+            <User size={24} className="text-white" strokeWidth={2.2} />
+          </div>
+          <div className="min-w-0">
+            <Eyebrow tone="accent">Hesap</Eyebrow>
+            <p className="text-fg text-[15px] font-semibold truncate mt-0.5">
+              {email}
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSave} className="space-y-3.5">
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className="space-y-1.5">
+              <Eyebrow>Ad</Eyebrow>
+              <input
+                type="text"
+                value={firstName}
+                onChange={e => setFirstName(e.target.value)}
+                required
+                autoComplete="given-name"
+                className="w-full h-12 bg-surface-2 text-fg rounded-[14px] px-4 shadow-[inset_0_0_0_0.5px_var(--color-border)] focus:shadow-[inset_0_0_0_1px_var(--color-accent-500)] outline-none placeholder:text-fg-tertiary transition-shadow text-[14px] font-medium tracking-[-0.005em]"
+                placeholder="Ad"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Eyebrow>Soyad</Eyebrow>
+              <input
+                type="text"
+                value={lastName}
+                onChange={e => setLastName(e.target.value)}
+                autoComplete="family-name"
+                className="w-full h-12 bg-surface-2 text-fg rounded-[14px] px-4 shadow-[inset_0_0_0_0.5px_var(--color-border)] focus:shadow-[inset_0_0_0_1px_var(--color-accent-500)] outline-none placeholder:text-fg-tertiary transition-shadow text-[14px] font-medium tracking-[-0.005em]"
+                placeholder="Soyad"
+              />
+            </div>
+          </div>
+
+          {error && (
+            <p className="text-[13px] px-3 py-2 rounded-lg bg-danger/10 text-danger shadow-[inset_0_0_0_0.5px_rgb(220_38_38_/_0.3)]">
+              {error}
+            </p>
+          )}
+
+          {savedAt && (
+            <p className="text-[13px] px-3 py-2 rounded-lg bg-success/10 text-success shadow-[inset_0_0_0_0.5px_rgb(22_163_74_/_0.3)] inline-flex items-center gap-1.5 animate-fade-up">
+              <Check size={14} strokeWidth={2.5} />
+              Güncellendi
+            </p>
+          )}
+
+          <Button
+            type="submit"
+            size="lg"
+            full
+            disabled={!dirty}
+            className="mt-1"
+          >
+            Değişiklikleri kaydet
+          </Button>
+        </form>
+
+        <ThemePicker />
+
+        <section className="mt-8 flex flex-col gap-2 lg:hidden">
+          <HistoryExportButton full />
+          <Button variant="secondary" size="lg" onClick={async () => setLeaveError((await leaveApp()) ?? '')}>
+            <LogOut size={16} /> Çıkış yap
+          </Button>
+          {leaveError && (
+            <p role="alert" className="text-[14px] text-red-400">
+              {leaveError}
+            </p>
+          )}
+        </section>
+      </div>
+    </div>
+  )
+}

@@ -1,7 +1,8 @@
 'use client'
 
-import Link from 'next/link'
-import { usePathname, useRouter } from 'next/navigation'
+import { Link } from '@/lib/nav'
+import { useState } from 'react'
+import { usePathname } from 'next/navigation'
 import {
   CalendarDays,
   Dumbbell,
@@ -11,7 +12,7 @@ import {
   TrendingUp,
   User,
 } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
+import { leaveApp } from '@/lib/leave'
 import { cn } from '@/lib/utils'
 
 const ITEMS = [
@@ -27,13 +28,8 @@ const row =
 
 export function DesktopSidebar() {
   const pathname = usePathname()
-  const router = useRouter()
-
-  const logout = async () => {
-    await createClient().auth.signOut()
-    router.push('/')
-    router.refresh()
-  }
+  const [error, setError] = useState('')
+  const logout = async () => setError((await leaveApp()) ?? '')
 
   return (
     <aside className="hidden lg:flex fixed inset-y-0 left-0 z-[20] w-[224px] flex-col px-3 py-5 bg-sidebar border-r border-border">
@@ -79,6 +75,11 @@ export function DesktopSidebar() {
         >
           <LogOut size={17} /> Çıkış yap
         </button>
+        {error && (
+          <p role="alert" className="px-3 text-[13px] text-red-400">
+            {error}
+          </p>
+        )}
       </div>
     </aside>
   )

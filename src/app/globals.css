@@ -139,6 +139,15 @@ html {
   --heat-hue: 245;
 }
 
+/* iOS 26, ana ekran uygulamasına sayfa ekrandan kısaysa durum çubuğu kadar
+   eksik yükseklik verir ve altta boş şerit kalır (WebKit 301108). Sayfa ekran
+   boyunda olunca tam yükseklik gelir; üst boşluk 0 olan yerlerde etkisizdir. */
+@media (display-mode: standalone) {
+  html {
+    min-height: min(100lvh, calc(100% + env(safe-area-inset-top, 0px)));
+  }
+}
+
 html, body {
   overscroll-behavior: none;
   background-color: var(--color-bg);

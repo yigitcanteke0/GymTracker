@@ -1,13 +1,14 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { X, Check } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
+import { useData, write, type Change } from '@/lib/store'
 import type { Exercise, MuscleGroup, Equipment, WeightUnit } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Chip } from '@/components/ui/chip'
 import { KG_PER_LBS } from '@/lib/weight'
 import { guessEquipment, guessMuscleGroup } from '@/lib/program'
+import { newExercise } from '@/lib/new-exercise'
 import { cn } from '@/lib/utils'
 
 const EQUIPMENT: { value: Equipment; label: string }[] = [
@@ -54,106 +55,56 @@ export function AddExerciseModal({
     (named ? muscleGroups.find(m => m.name === guessMuscleGroup(name))?.id ?? '' : '')
   const equipment = pickedEquipment ?? (named ? guessEquipment(name) : 'other')
   const [weightUnit, setWeightUnit] = useState<WeightUnit>(originalUnit)
-  const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  // Geçmiş set sayısı + ne yapılacağı (sadece edit modunda anlamlı)
-  const [pastSetsCount, setPastSetsCount] = useState<number | null>(null)
+  // Geçmiş setlere ne yapılacağı (sadece edit modunda anlamlı)
+  const data = useData()
+  const pastSets = exercise ? data.sets.filter(s => s.exercise_id === exercise.id) : []
+  const pastSetsCount = pastSets.length
   const [pastAction, setPastAction] = useState<PastAction>('leave')
-
-  const supabase = createClient()
-
-  // Edit modunda mount'ta geçmiş set sayısını çek
-  useEffect(() => {
-    if (!exercise) return
-    let mounted = true
-    ;(async () => {
-      const { count } = await supabase
-        .from('workout_sets')
-        .select('id', { count: 'exact', head: true })
-        .eq('exercise_id', exercise.id)
-      if (mounted) setPastSetsCount(count ?? 0)
-    })()
-    return () => {
-      mounted = false
-    }
-  }, [exercise, supabase])
 
   const unitChanged = isEdit && weightUnit !== originalUnit
 
-  const handleSave = async () => {
-    if (!name.trim()) {
+  const handleSave = () => {
+    const clean = name.trim()
+    if (!clean) {
       setError('Bir ad yaz')
       return
     }
-    setSaving(true)
-    setError('')
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
-    if (!user) return
+    if (data.exercises.some(e => e.user_id && e.name === clean && e.id !== exercise?.id)) {
+      setError('Bu adda bir hareketin zaten var.')
+      return
+    }
 
-    const payload = {
-      name: name.trim(),
+    const values = {
+      name: clean,
       muscle_group_id: muscleGroupId || null,
       equipment,
       weight_unit: weightUnit,
     }
-
-    const { error: err } = isEdit
-      ? await supabase
-          .from('exercises')
-          .update(payload)
-          .eq('id', exercise!.id)
-      : await supabase.from('exercises').insert({
-          ...payload,
-          user_id: user.id,
-          is_favorite: false,
+    const changes: Change[] = [
+      exercise
+        ? { table: 'exercises', kind: 'update', id: exercise.id, values }
+        : newExercise(data.userId, values),
+    ]
+    if (unitChanged && pastAction !== 'leave') {
+      const factor = weightUnit === 'lbs' ? 1 / KG_PER_LBS : KG_PER_LBS
+      for (const s of pastSets) {
+        changes.push({
+          table: 'workout_sets',
+          kind: 'update',
+          id: s.id,
+          values: {
+            weight_unit: weightUnit,
+            // "relabel" sayıyı olduğu gibi bırakır
+            ...(pastAction === 'convert' && {
+              weight_kg: Math.round(s.weight_kg * factor * 10) / 10,
+            }),
+          },
         })
-
-    if (err) {
-      setError(err.message)
-      setSaving(false)
-      return
-    }
-
-    // Geçmiş setler için isteğe bağlı toplu güncelleme
-    if (isEdit && unitChanged && (pastSetsCount ?? 0) > 0 && pastAction !== 'leave') {
-      try {
-        if (pastAction === 'relabel') {
-          // Sayıları olduğu gibi bırak, sadece weight_unit etiketini değiştir
-          await supabase
-            .from('workout_sets')
-            .update({ weight_unit: weightUnit })
-            .eq('exercise_id', exercise!.id)
-        } else if (pastAction === 'convert') {
-          // Sayıları da çevir: KG→LBS ya da LBS→KG
-          const factor = weightUnit === 'lbs' ? 1 / KG_PER_LBS : KG_PER_LBS
-          const { data: sets } = await supabase
-            .from('workout_sets')
-            .select('id, weight_kg')
-            .eq('exercise_id', exercise!.id)
-          if (sets) {
-            // Sırayla değil, paralel — RLS scope zaten kullanıcıya kilitli
-            await Promise.all(
-              sets.map(s =>
-                supabase
-                  .from('workout_sets')
-                  .update({
-                    weight_kg: Math.round(Number(s.weight_kg) * factor * 10) / 10,
-                    weight_unit: weightUnit,
-                  })
-                  .eq('id', s.id)
-              )
-            )
-          }
-        }
-      } catch (e) {
-        // Sessizce yut — egzersiz update'i yine de başarılı
-        console.error('Past sets bulk update failed:', e)
       }
     }
-
+    write(...changes)
     onSaved()
   }
 
@@ -239,7 +190,7 @@ export function AddExerciseModal({
         </div>
 
         {/* Geçmiş setler için toplu eylem — sadece edit modunda + birim değiştiyse */}
-        {isEdit && unitChanged && (pastSetsCount ?? 0) > 0 && (
+        {isEdit && unitChanged && pastSetsCount > 0 && (
           <div className="space-y-2.5 p-3.5 rounded-[14px] bg-surface-dim shadow-[inset_0_0_0_0.5px_var(--color-border)]">
             <div className="flex items-baseline justify-between">
               <p className="text-[14px] font-medium text-fg-tertiary">Geçmiş setler</p>
@@ -285,9 +236,8 @@ export function AddExerciseModal({
           size="lg"
           full
           onClick={handleSave}
-          disabled={saving}
         >
-          {saving ? 'Kaydediliyor…' : isEdit ? 'Değişiklikleri kaydet' : 'Kaydet'}
+          {isEdit ? 'Değişiklikleri kaydet' : 'Kaydet'}
         </Button>
       </div>
     </div>
