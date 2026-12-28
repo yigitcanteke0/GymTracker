@@ -19,6 +19,7 @@ interface ProgramStartCardProps {
 /** Ana sayfa: sıradaki program günü, içeriği ve tek dokunuşla başlatma. */
 export function ProgramStartCard({ days, nextDayId, doneIds }: ProgramStartCardProps) {
   const [picked, setPicked] = useState<string | null>(null)
+  const [open, setOpen] = useState(false)
   const day = days.find(d => d.id === picked) ?? days.find(d => d.id === nextDayId) ?? days[0]
 
   return (
@@ -29,16 +30,13 @@ export function ProgramStartCard({ days, nextDayId, doneIds }: ProgramStartCardP
         </p>
         <div className="flex items-center justify-between gap-3">
           <h2 className="text-[22px] font-semibold text-fg tracking-[-0.02em]">{day.name}</h2>
-          <Link href="/program" className="shrink-0 text-[13px] font-semibold text-accent-300 py-2">
-            Programı düzenle
-          </Link>
         </div>
       </div>
 
       {day.exercises.length > 0 && (
         <Link
           href={`/workout/active?day=${day.id}`}
-          className="h-[56px] rounded-[16px] flex items-center justify-center gap-2.5 bg-[linear-gradient(180deg,var(--color-accent-500),var(--color-accent-700))] text-white text-[16px] font-semibold tracking-[-0.01em] shadow-[inset_0_1px_0_rgb(255_255_255_/_0.18)] transition-transform active:scale-[0.99]"
+          className="h-[60px] rounded-[16px] flex items-center justify-center gap-2.5 bg-accent-600 text-white text-[16px] font-semibold tracking-[-0.01em] shadow-[inset_0_1px_0_rgb(255_255_255_/_0.18)] transition-transform active:scale-[0.99]"
         >
           <Play size={17} fill="currentColor" /> {day.name} başlat
         </Link>
@@ -46,15 +44,16 @@ export function ProgramStartCard({ days, nextDayId, doneIds }: ProgramStartCardP
 
       <ul className="px-0.5 flex flex-col">
         {day.exercises.map(e => (
-          <li key={e.id} className="flex items-baseline justify-between gap-3 py-[3px] text-[13.5px]">
-            <span className="text-fg-secondary truncate">{e.name}</span>
-            <span className="text-fg-tertiary text-[12.5px] tnum shrink-0">{formatTarget(e)}</span>
+          <li key={e.id} className="flex items-baseline justify-between gap-3 py-[3px] text-[14.5px]">
+            <span className="text-fg-secondary">{e.name}</span>
+            <span className="text-fg-tertiary text-[13.5px] tnum shrink-0">{formatTarget(e)}</span>
           </li>
         ))}
       </ul>
 
+      {open ? (
+        <>
       <div>
-        <p className="px-0.5 mb-1.5 text-[13px] text-fg-tertiary">Başka bir gün yap</p>
         <div className="grid grid-cols-3 gap-1.5">
           {days.map(d => {
             const on = d.id === day.id
@@ -62,7 +61,10 @@ export function ProgramStartCard({ days, nextDayId, doneIds }: ProgramStartCardP
             return (
               <button
                 key={d.id}
-                onClick={() => setPicked(d.id)}
+                onClick={() => {
+                  setPicked(d.id)
+                  setOpen(false)
+                }}
                 aria-pressed={on}
                 aria-label={`${d.name}${done ? ', bu turda yapıldı' : ''}`}
                 className={cn(
@@ -86,6 +88,15 @@ export function ProgramStartCard({ days, nextDayId, doneIds }: ProgramStartCardP
       >
         Programsız antrenman <ChevronRight size={13} />
       </Link>
+        </>
+      ) : (
+        <button
+          onClick={() => setOpen(true)}
+          className="h-10 -mb-1 text-[14px] font-medium text-fg-tertiary"
+        >
+          Başka bir gün yap
+        </button>
+      )}
     </Card>
   )
 }

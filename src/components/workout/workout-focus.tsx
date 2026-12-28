@@ -7,11 +7,11 @@ import { formatReps, formatRir, formatTarget, isDone, isWarmup, doneCount } from
 import { HoldStepper } from '@/components/ui/hold-stepper'
 import { cn } from '@/lib/utils'
 
-const num = (n: number) => String(n).replace('.', ',')
+export const num = (n: number) => String(n).replace('.', ',')
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
 /** Isınmalar önce; her set kendi türü içinde numaralanır. */
-function rowsOf(sets: ActiveSet[]) {
+export function rowsOf(sets: ActiveSet[]) {
   const all = sets.map((set, idx) => ({ set, idx }))
   return [
     ...all.filter(r => isWarmup(r.set)).map((r, i) => ({ ...r, nth: i + 1 })),
@@ -194,7 +194,8 @@ interface EntryPadProps {
   onUpdate: (patch: Partial<ActiveSet>) => void
   onComplete: () => void
   onDelete: () => void
-  onCancel: () => void
+  onCancel?: () => void
+  submitLabel?: string
 }
 
 export function EntryPad({
@@ -205,6 +206,7 @@ export function EntryPad({
   onComplete,
   onDelete,
   onCancel,
+  submitLabel,
 }: EntryPadProps) {
   const set = block.sets[setIdx]
   const warm = isWarmup(set)
@@ -223,7 +225,7 @@ export function EntryPad({
             <QuietButton onClick={onDelete}>
               <span className="text-red-400">Sil</span>
             </QuietButton>
-            <QuietButton onClick={onCancel}>Vazgeç</QuietButton>
+            {onCancel && <QuietButton onClick={onCancel}>Vazgeç</QuietButton>}
           </span>
         </div>
       )}
@@ -275,7 +277,7 @@ export function EntryPad({
       )}
       <PrimaryButton onClick={onComplete}>
         <Check size={19} strokeWidth={2.6} />
-        {set.completed ? 'Düzeltmeyi kaydet' : `${label}${warm ? 'yı' : 'i'} tamamla`}
+        {submitLabel ?? (set.completed ? 'Düzeltmeyi kaydet' : `${label}${warm ? 'yı' : 'i'} tamamla`)}
       </PrimaryButton>
     </div>
   )

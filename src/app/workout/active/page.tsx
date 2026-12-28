@@ -803,7 +803,8 @@ export default function ActiveWorkoutPage() {
       )
 
       clearSnapshot()
-      router.push(`/workout/${workoutId}`)
+      // Geri tuşu biten antrenmanın boş ekranına dönmesin
+      router.replace(`/workout/${workoutId}`)
     } catch (err) {
       console.error(err)
       setSaving(false)

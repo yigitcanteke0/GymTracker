@@ -6,22 +6,21 @@ import { createClient } from '@/lib/supabase/client'
 import type { Exercise, MuscleGroup, Equipment, WeightUnit } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Chip } from '@/components/ui/chip'
-import { Eyebrow } from '@/components/ui/eyebrow'
 import { KG_PER_LBS } from '@/lib/weight'
+import { guessEquipment, guessMuscleGroup } from '@/lib/program'
 import { cn } from '@/lib/utils'
 
-const ICONS = ['🏋️', '💪', '🔄', '⬆️', '⬇️', '↔️', '🦵', '🧘', '🏃', '⚙️', '🔨', '💀', '🤸']
 const EQUIPMENT: { value: Equipment; label: string }[] = [
   { value: 'barbell', label: 'Barbell' },
   { value: 'dumbbell', label: 'Dumbbell' },
   { value: 'cable', label: 'Kablo' },
   { value: 'machine', label: 'Makine' },
-  { value: 'bodyweight', label: 'Vücut Ağırlığı' },
+  { value: 'bodyweight', label: 'Vücut ağırlığı' },
   { value: 'other', label: 'Diğer' },
 ]
 const UNITS: { value: WeightUnit; label: string }[] = [
-  { value: 'kg', label: 'KG' },
-  { value: 'lbs', label: 'LBS' },
+  { value: 'kg', label: 'kg' },
+  { value: 'lbs', label: 'lbs' },
 ]
 
 type PastAction = 'leave' | 'relabel' | 'convert'
@@ -44,10 +43,17 @@ export function AddExerciseModal({
   const originalUnit = exercise?.weight_unit ?? 'kg'
 
   const [name, setName] = useState(exercise?.name ?? '')
-  const [muscleGroupId, setMuscleGroupId] = useState(exercise?.muscle_group_id ?? '')
-  const [equipment, setEquipment] = useState<Equipment>(exercise?.equipment ?? 'barbell')
+  // Elle seçilmediyse addan tahmin edilir
+  const [pickedGroup, setMuscleGroupId] = useState<string | null>(
+    exercise ? exercise.muscle_group_id ?? '' : null
+  )
+  const [pickedEquipment, setEquipment] = useState<Equipment | null>(exercise?.equipment ?? null)
+  const named = name.trim().length > 2
+  const muscleGroupId =
+    pickedGroup ??
+    (named ? muscleGroups.find(m => m.name === guessMuscleGroup(name))?.id ?? '' : '')
+  const equipment = pickedEquipment ?? (named ? guessEquipment(name) : 'other')
   const [weightUnit, setWeightUnit] = useState<WeightUnit>(originalUnit)
-  const [icon, setIcon] = useState(exercise?.icon ?? '🏋️')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -77,7 +83,7 @@ export function AddExerciseModal({
 
   const handleSave = async () => {
     if (!name.trim()) {
-      setError('Egzersiz adı zorunlu')
+      setError('Bir ad yaz')
       return
     }
     setSaving(true)
@@ -92,7 +98,6 @@ export function AddExerciseModal({
       muscle_group_id: muscleGroupId || null,
       equipment,
       weight_unit: weightUnit,
-      icon,
     }
 
     const { error: err } = isEdit
@@ -153,8 +158,8 @@ export function AddExerciseModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end lg:items-center lg:justify-center animate-fade-in">
-      <div className="w-full lg:max-w-lg bg-bg rounded-t-3xl lg:rounded-3xl shadow-[0_-12px_48px_rgb(0_0_0_/_0.5)] p-5 pt-3 space-y-5 max-h-[92vh] overflow-y-auto animate-slide-up">
+    <div className="fixed inset-0 z-[55] bg-black/50 backdrop-blur-sm flex items-end lg:items-center lg:justify-center animate-fade-in">
+      <div className="w-full lg:max-w-lg bg-bg rounded-t-3xl lg:rounded-3xl shadow-[0_-12px_48px_rgb(0_0_0_/_0.5)] p-5 pt-3 pb-[calc(env(safe-area-inset-bottom,0px)+1.25rem)] space-y-5 max-h-[92vh] overflow-y-auto animate-slide-up">
         {/* Drag handle */}
         <div className="flex justify-center pb-1 lg:hidden">
           <div className="h-1 w-10 rounded-full bg-fg-quaternary/40" />
@@ -162,7 +167,7 @@ export function AddExerciseModal({
 
         <div className="flex items-center justify-between">
           <h2 className="text-fg font-semibold text-[17px] tracking-[-0.01em]">
-            {isEdit ? 'Egzersizi Düzenle' : 'Yeni Egzersiz'}
+            {isEdit ? 'Hareketi düzenle' : 'Yeni hareket'}
           </h2>
           <button
             onClick={onClose}
@@ -175,7 +180,7 @@ export function AddExerciseModal({
 
         {/* Name */}
         <div className="space-y-2">
-          <Eyebrow>Egzersiz Adı</Eyebrow>
+          <p className="text-[14px] font-medium text-fg-tertiary">Ad</p>
           <input
             autoFocus
             value={name}
@@ -185,30 +190,9 @@ export function AddExerciseModal({
           />
         </div>
 
-        {/* Icon */}
-        <div className="space-y-2">
-          <Eyebrow>İkon</Eyebrow>
-          <div className="flex flex-wrap gap-1.5">
-            {ICONS.map(i => (
-              <button
-                key={i}
-                onClick={() => setIcon(i)}
-                className={cn(
-                  'h-10 w-10 rounded-lg text-xl flex items-center justify-center transition-all active:scale-90',
-                  icon === i
-                    ? 'bg-accent-soft shadow-[inset_0_0_0_1px_var(--color-accent-500)]'
-                    : 'bg-surface-2 shadow-[inset_0_0_0_0.5px_var(--color-border)]'
-                )}
-              >
-                {i}
-              </button>
-            ))}
-          </div>
-        </div>
-
         {/* Muscle group */}
         <div className="space-y-2">
-          <Eyebrow>Kas Grubu</Eyebrow>
+          <p className="text-[14px] font-medium text-fg-tertiary">Kas grubu</p>
           <div className="flex flex-wrap gap-1.5">
             {muscleGroups.map(mg => (
               <Chip
@@ -224,12 +208,12 @@ export function AddExerciseModal({
 
         {/* Equipment */}
         <div className="space-y-2">
-          <Eyebrow>Ekipman</Eyebrow>
+          <p className="text-[14px] font-medium text-fg-tertiary">Ekipman</p>
           <div className="flex flex-wrap gap-1.5">
             {EQUIPMENT.map(eq => (
               <Chip
                 key={eq.value}
-                active={equipment === eq.value}
+                active={(pickedEquipment !== null || named) && equipment === eq.value}
                 onClick={() => setEquipment(eq.value)}
               >
                 {eq.label}
@@ -240,7 +224,7 @@ export function AddExerciseModal({
 
         {/* Birim — Weight unit */}
         <div className="space-y-2">
-          <Eyebrow>Ağırlık Birimi</Eyebrow>
+          <p className="text-[14px] font-medium text-fg-tertiary">Ağırlık birimi</p>
           <div className="flex gap-1.5">
             {UNITS.map(u => (
               <Chip
@@ -252,16 +236,13 @@ export function AddExerciseModal({
               </Chip>
             ))}
           </div>
-          <p className="text-[11.5px] text-fg-tertiary px-1">
-            Yeni setler için varsayılan birim.
-          </p>
         </div>
 
         {/* Geçmiş setler için toplu eylem — sadece edit modunda + birim değiştiyse */}
         {isEdit && unitChanged && (pastSetsCount ?? 0) > 0 && (
           <div className="space-y-2.5 p-3.5 rounded-[14px] bg-surface-dim shadow-[inset_0_0_0_0.5px_var(--color-border)]">
             <div className="flex items-baseline justify-between">
-              <Eyebrow tone="accent">Geçmiş Setler</Eyebrow>
+              <p className="text-[14px] font-medium text-fg-tertiary">Geçmiş setler</p>
               <span className="text-[11px] text-fg-tertiary tnum">
                 {pastSetsCount} set · şu an {originalUnit.toUpperCase()}
               </span>
@@ -306,7 +287,7 @@ export function AddExerciseModal({
           onClick={handleSave}
           disabled={saving}
         >
-          {saving ? 'Kaydediliyor…' : isEdit ? 'Değişiklikleri Kaydet' : 'Egzersiz Kaydet'}
+          {saving ? 'Kaydediliyor…' : isEdit ? 'Değişiklikleri kaydet' : 'Kaydet'}
         </Button>
       </div>
     </div>

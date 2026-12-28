@@ -1,15 +1,11 @@
 'use client'
 
-import { useState, useCallback } from 'react'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { Plus, Star, Search, Pencil } from 'lucide-react'
-import { createClient } from '@/lib/supabase/client'
+import { ChevronRight, Plus, Search } from 'lucide-react'
 import type { Exercise, MuscleGroup } from '@/types'
-import { cn } from '@/lib/utils'
-import { Eyebrow } from '@/components/ui/eyebrow'
+import { Button } from '@/components/ui/button'
 import { Chip } from '@/components/ui/chip'
-import { GlyphTile } from '@/components/glyphs/glyph'
-import { exerciseGlyph } from '@/lib/glyph-map'
 import { AddExerciseModal } from '@/components/workout/add-exercise-modal'
 
 interface ExercisesClientProps {
@@ -17,235 +13,110 @@ interface ExercisesClientProps {
   muscleGroups: MuscleGroup[]
 }
 
-export function ExercisesClient({
-  initialExercises,
-  muscleGroups,
-}: ExercisesClientProps) {
-  const [exercises, setExercises] = useState<Exercise[]>(initialExercises)
-  const [selectedGroup, setSelectedGroup] = useState<string | null>(null)
-  const [query, setQuery] = useState('')
-  const [showAdd, setShowAdd] = useState(false)
-  const [editingExercise, setEditingExercise] = useState<Exercise | null>(null)
-  // router.refresh() sonrası gelen yeni listeyi al
-  const [source, setSource] = useState(initialExercises)
-  if (source !== initialExercises) {
-    setSource(initialExercises)
-    setExercises(initialExercises)
-  }
+/** Telefon: kendi hareketlerin (dokununca düzenlenir) ve hazır kütüphane. */
+export function ExercisesClient({ initialExercises, muscleGroups }: ExercisesClientProps) {
   const router = useRouter()
-  const supabase = createClient()
+  const [group, setGroup] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [editing, setEditing] = useState<Exercise | 'new' | null>(null)
 
-  const toggleFavorite = useCallback(
-    async (exercise: Exercise) => {
-      await supabase
-        .from('exercises')
-        .update({ is_favorite: !exercise.is_favorite })
-        .eq('id', exercise.id)
-      setExercises(prev =>
-        prev.map(e =>
-          e.id === exercise.id ? { ...e, is_favorite: !e.is_favorite } : e
-        )
-      )
-    },
-    [supabase]
+  const q = query.trim().toLowerCase()
+  const shown = initialExercises.filter(
+    e => e.name.toLowerCase().includes(q) && (!group || e.muscle_group_id === group)
   )
-
-  const filtered = exercises.filter(e => {
-    const matchesQuery = e.name.toLowerCase().includes(query.toLowerCase())
-    const matchesGroup = !selectedGroup || e.muscle_group_id === selectedGroup
-    return matchesQuery && matchesGroup
-  })
-
-  const favs = filtered.filter(e => e.is_favorite)
-  const rest = filtered.filter(e => !e.is_favorite)
+  const muscleOf = (e: Exercise) => muscleGroups.find(m => m.id === e.muscle_group_id)?.name ?? ''
+  const own = shown.filter(e => e.user_id !== null)
+  const library = shown.filter(e => e.user_id === null)
 
   return (
-    <div className="min-h-screen bg-bg flex flex-col pb-32">
-      {/* Header */}
-      <div className="sticky top-0 z-[8] px-3.5 pb-3 pt-[calc(env(safe-area-inset-top,0px)+0.625rem)] bg-gradient-to-b from-bg via-bg/95 to-transparent">
-        <div className="flex items-center gap-2.5">
-          <h1 className="flex-1 text-fg font-semibold text-[17px] tracking-[-0.01em]">
-            Egzersizler
-          </h1>
-          <button
-            onClick={() => setShowAdd(true)}
-            aria-label="Egzersiz ekle"
-            className="w-9 h-9 rounded-xl bg-accent-600 text-white shadow-[0_4px_12px_-4px_var(--color-accent-950)] flex items-center justify-center"
+    <div className="px-4 pb-32 pt-[calc(env(safe-area-inset-top,0px)+1rem)]">
+      <div className="px-1 flex items-center justify-between">
+        <h1 className="text-[26px] font-semibold tracking-[-0.02em]">Hareketler</h1>
+        <Button size="sm" onClick={() => setEditing('new')}>
+          <Plus size={16} strokeWidth={2.5} /> Yeni
+        </Button>
+      </div>
+
+      <div className="mt-3 h-12 rounded-[14px] bg-surface-2 shadow-[inset_0_0_0_0.5px_var(--color-border)] flex items-center px-3.5 gap-2.5">
+        <Search size={17} className="text-fg-tertiary shrink-0" />
+        <input
+          type="search"
+          value={query}
+          onChange={e => setQuery(e.target.value)}
+          placeholder="Hareket ara"
+          aria-label="Hareket ara"
+          className="flex-1 min-w-0 bg-transparent outline-none placeholder:text-fg-tertiary"
+        />
+      </div>
+      <div className="mt-2.5 flex gap-1.5 overflow-x-auto scrollbar-none -mx-4 px-4">
+        <Chip active={!group} onClick={() => setGroup(null)} className="h-10">
+          Tümü
+        </Chip>
+        {muscleGroups.map(m => (
+          <Chip
+            key={m.id}
+            active={group === m.id}
+            onClick={() => setGroup(group === m.id ? null : m.id)}
+            className="h-10"
           >
-            <Plus size={18} strokeWidth={2.5} />
-          </button>
-        </div>
-      </div>
-
-      <div className="px-3.5 flex flex-col gap-2.5">
-        {/* Search */}
-        <div className="h-11 rounded-[14px] bg-surface-2 shadow-[inset_0_0_0_0.5px_var(--color-border)] flex items-center px-3 gap-2">
-          <Search size={16} className="text-fg-tertiary shrink-0" />
-          <input
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            placeholder="Egzersiz ara..."
-            className="flex-1 bg-transparent text-fg outline-none text-[14px] font-medium tracking-[-0.005em] placeholder:text-fg-tertiary"
-          />
-          {query && (
-            <button
-              onClick={() => setQuery('')}
-              aria-label="Temizle"
-              className="text-fg-tertiary"
-            >
-              ×
-            </button>
-          )}
-        </div>
-
-        {/* Muscle chips */}
-        <div className="flex gap-1.5 overflow-x-auto scrollbar-none pb-1">
-          <Chip active={!selectedGroup} onClick={() => setSelectedGroup(null)}>
-            Tümü
+            {m.name}
           </Chip>
-          {muscleGroups.map(mg => (
-            <Chip
-              key={mg.id}
-              active={selectedGroup === mg.id}
-              onClick={() =>
-                setSelectedGroup(mg.id === selectedGroup ? null : mg.id)
-              }
-            >
-              {mg.name}
-            </Chip>
-          ))}
-        </div>
-
-        {filtered.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-2 py-16 text-center text-fg-tertiary">
-            <Search size={28} className="text-fg-quaternary" />
-            <p className="text-sm">Sonuç bulunamadı</p>
-          </div>
-        ) : (
-          <>
-            {favs.length > 0 && (
-              <>
-                <div className="px-1 pt-2 pb-1 flex items-center gap-1.5">
-                  <Star size={12} fill="#f59e0b" className="text-amber-500" />
-                  <Eyebrow>Favoriler</Eyebrow>
-                </div>
-                <div className="flex flex-col gap-2">
-                  {favs.map(ex => (
-                    <ExerciseRow
-                      key={ex.id}
-                      exercise={ex}
-                      onToggleFav={() => toggleFavorite(ex)}
-                      onEdit={() => setEditingExercise(ex)}
-                    />
-                  ))}
-                </div>
-              </>
-            )}
-
-            <div className={cn('px-1 pb-1', favs.length > 0 ? 'pt-3' : 'pt-2')}>
-              <Eyebrow>Tüm Egzersizler</Eyebrow>
-            </div>
-            <div className="flex flex-col gap-2">
-              {rest.map(ex => (
-                <ExerciseRow
-                  key={ex.id}
-                  exercise={ex}
-                  onToggleFav={() => toggleFavorite(ex)}
-                  onEdit={() => setEditingExercise(ex)}
-                />
-              ))}
-            </div>
-          </>
-        )}
+        ))}
       </div>
 
-      {showAdd && (
+      {shown.length === 0 && (
+        <p className="px-1 mt-5 text-[14.5px] text-fg-tertiary">
+          Eşleşen hareket yok. “Yeni” ile ekleyebilirsin.
+        </p>
+      )}
+      {own.length > 0 && (
+        <section className="mt-5">
+          <h2 className="px-1 mb-2 text-[14px] text-fg-tertiary">Senin hareketlerin</h2>
+          <ul className="rounded-[18px] bg-surface shadow-[inset_0_0_0_0.5px_var(--color-border)] overflow-hidden">
+            {own.map((e, i) => (
+              <li key={e.id} className={i > 0 ? 'border-t border-border' : undefined}>
+                <button
+                  onClick={() => setEditing(e)}
+                  aria-label={`${e.name}, düzenle`}
+                  className="w-full min-h-[52px] pl-4 pr-3 py-2 flex items-center gap-3 text-left active:bg-surface-3"
+                >
+                  <span className="flex-1 min-w-0 text-[15px] font-semibold">{e.name}</span>
+                  <span className="text-[14px] text-fg-tertiary">{muscleOf(e)}</span>
+                  <ChevronRight size={16} className="text-fg-quaternary shrink-0" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {library.length > 0 && (
+        <section className="mt-5">
+          <h2 className="px-1 mb-1 text-[14px] text-fg-tertiary">Hazır hareketler</h2>
+          <ul className="px-1">
+            {library.map((e, i) => (
+              <li
+                key={e.id}
+                className={`min-h-[46px] py-2 flex items-center gap-3 ${i > 0 ? 'border-t border-border' : ''}`}
+              >
+                <span className="flex-1 min-w-0 text-[15px] text-fg-secondary">{e.name}</span>
+                <span className="text-[14px] text-fg-tertiary">{muscleOf(e)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {editing && (
         <AddExerciseModal
           muscleGroups={muscleGroups}
-          onClose={() => setShowAdd(false)}
+          exercise={editing === 'new' ? undefined : editing}
+          onClose={() => setEditing(null)}
           onSaved={() => {
-            setShowAdd(false)
+            setEditing(null)
             router.refresh()
           }}
         />
       )}
-
-      {editingExercise && (
-        <AddExerciseModal
-          muscleGroups={muscleGroups}
-          exercise={editingExercise}
-          onClose={() => setEditingExercise(null)}
-          onSaved={() => {
-            setEditingExercise(null)
-            router.refresh()
-          }}
-        />
-      )}
-    </div>
-  )
-}
-
-function ExerciseRow({
-  exercise,
-  onToggleFav,
-  onEdit,
-}: {
-  exercise: Exercise
-  onToggleFav: () => void
-  onEdit: () => void
-}) {
-  const mg = exercise.muscle_group as MuscleGroup | undefined
-  const glyph = exerciseGlyph(exercise.name, exercise.equipment)
-  const editable = exercise.user_id !== null
-
-  return (
-    <div className="flex items-center gap-3 px-3 py-2.5 rounded-[14px] bg-surface shadow-[inset_0_0_0_0.5px_var(--color-border)]">
-      <GlyphTile name={glyph} size={44} />
-      <div className="flex-1 min-w-0">
-        <div className="text-[14.5px] font-semibold text-fg tracking-[-0.01em] truncate">
-          {exercise.name}
-        </div>
-        <div className="text-[11.5px] text-fg-tertiary mt-px inline-flex items-center gap-1.5">
-          <span>{mg?.name ?? '—'}</span>
-          <span className="opacity-50">·</span>
-          <span>{exercise.equipment}</span>
-          <span className="opacity-50">·</span>
-          <span className="uppercase font-semibold tracking-[0.04em] text-accent-400">
-            {exercise.weight_unit}
-          </span>
-          {exercise.user_id === null && (
-            <>
-              <span className="opacity-50">·</span>
-              <span className="text-fg-quaternary">sistem</span>
-            </>
-          )}
-        </div>
-      </div>
-      {editable && (
-        <button
-          onClick={onEdit}
-          aria-label="Düzenle"
-          className="w-9 h-9 rounded-[10px] flex items-center justify-center text-fg-quaternary hover:text-fg-secondary hover:bg-surface-2 transition-all"
-        >
-          <Pencil size={14} strokeWidth={2} />
-        </button>
-      )}
-      <button
-        onClick={onToggleFav}
-        aria-label={exercise.is_favorite ? 'Favoriden çıkar' : 'Favoriye ekle'}
-        className={cn(
-          'w-9 h-9 rounded-[10px] flex items-center justify-center transition-colors',
-          exercise.is_favorite
-            ? 'text-amber-500'
-            : 'text-fg-quaternary hover:text-fg-tertiary'
-        )}
-      >
-        <Star
-          size={18}
-          fill={exercise.is_favorite ? 'currentColor' : 'none'}
-          strokeWidth={1.8}
-        />
-      </button>
     </div>
   )
 }

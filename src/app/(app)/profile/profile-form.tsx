@@ -2,13 +2,13 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import Link from 'next/link'
-import { Check, User } from 'lucide-react'
+import { Check, LogOut, User } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { withRetry } from '@/lib/retry'
 import { Button } from '@/components/ui/button'
 import { Eyebrow } from '@/components/ui/eyebrow'
 import { ThemePicker } from './theme-picker'
+import { HistoryExportButton } from '../history/export-button'
 
 interface ProfileFormProps {
   email: string
@@ -33,6 +33,12 @@ export function ProfileForm({
   const dirty =
     firstName.trim() !== initialFirstName.trim() ||
     lastName.trim() !== initialLastName.trim()
+
+  const logout = async () => {
+    await supabase.auth.signOut()
+    router.push('/')
+    router.refresh()
+  }
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -71,14 +77,9 @@ export function ProfileForm({
 
   return (
     <div className="min-h-screen bg-bg flex flex-col pb-32">
-      {/* Header */}
-      <div className="sticky top-0 z-[8] px-3.5 pb-3 pt-[calc(env(safe-area-inset-top,0px)+0.625rem)] bg-gradient-to-b from-bg via-bg/95 to-transparent">
-        <div className="flex items-center gap-2.5">
-          <h1 className="flex-1 text-fg font-semibold text-[17px] tracking-[-0.01em]">
-            Profil
-          </h1>
-        </div>
-      </div>
+      <h1 className="px-5 pt-[calc(env(safe-area-inset-top,0px)+1rem)] mx-auto w-full max-w-md text-[26px] font-semibold tracking-[-0.02em]">
+        Profil
+      </h1>
 
       <div className="flex-1 px-5 pt-2 mx-auto w-full max-w-md">
         {/* Identity tile */}
@@ -146,6 +147,13 @@ export function ProfileForm({
         </form>
 
         <ThemePicker />
+
+        <section className="mt-8 flex flex-col gap-2 lg:hidden">
+          <HistoryExportButton full />
+          <Button variant="secondary" size="lg" onClick={logout}>
+            <LogOut size={16} /> Çıkış yap
+          </Button>
+        </section>
       </div>
     </div>
   )

@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { ArrowDown, ArrowUp, Pencil, Plus, Search, Star, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, Pencil, Plus, Search, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import type { Exercise } from '@/types'
 import { inUnit, nf, type TrainingData } from '@/lib/training'
@@ -71,15 +71,6 @@ export function ExercisesDesktop({ data }: { data: TrainingData }) {
         return (sort.desc ? -c : c) || a.e.name.localeCompare(b.e.name, 'tr')
       })
   }, [data, query, group, sort])
-
-  const toggleFav = async (e: Exercise) => {
-    const res = await createClient()
-      .from('exercises')
-      .update({ is_favorite: !e.is_favorite })
-      .eq('id', e.id)
-    if (res.error) setError('Favori kaydedilemedi. Tekrar dene.')
-    else router.refresh()
-  }
 
   const remove = async (e: Exercise) => {
     setError('')
@@ -199,13 +190,6 @@ export function ExercisesDesktop({ data }: { data: TrainingData }) {
                     </>
                   ) : (
                     <>
-                      <IconAction label={`${e.name} favori`} onClick={() => toggleFav(e)}>
-                        <Star
-                          size={16}
-                          className={e.is_favorite ? 'text-amber-500' : undefined}
-                          fill={e.is_favorite ? 'currentColor' : 'none'}
-                        />
-                      </IconAction>
                       <IconAction label={`${e.name} düzenle`} onClick={() => setEditing(e)}>
                         <Pencil size={15} />
                       </IconAction>

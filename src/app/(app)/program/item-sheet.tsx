@@ -1,6 +1,7 @@
 'use client'
 
-import { ArrowDown, ArrowLeftRight, ArrowUp, Link2, Trash2 } from 'lucide-react'
+import { useState } from 'react'
+import { ArrowDown, ArrowLeftRight, ArrowUp, ChevronDown, Link2, Trash2 } from 'lucide-react'
 import type { ProgramExercise } from '@/types'
 import { DEFAULT_REST, formatRir } from '@/lib/program'
 import { Button } from '@/components/ui/button'
@@ -47,17 +48,43 @@ export function ItemSheet({
   onDelete,
   onClose,
 }: ItemSheetProps) {
+  const [more, setMore] = useState(false)
+  const summary = [
+    `Dinlenme ${restLabel(item.rest_sec ?? DEFAULT_REST)}`,
+    item.note || 'not',
+    item.superset_with_next ? 'süper set açık' : 'süper set',
+    'sıra',
+  ].join(', ')
   return (
     <Sheet title={name} onClose={onClose} mobileOnly>
-      <ItemFields item={item} isLast={isLast} onChange={onChange} />
+      <MainFields item={item} onChange={onChange} />
+
+      {more ? (
+        <>
+          <ExtraFields item={item} isLast={isLast} onChange={onChange} />
+          <div className="grid grid-cols-2 gap-2">
+            <Button variant="secondary" disabled={isFirst} onClick={() => onMove(-1)}>
+              <ArrowUp size={16} /> Yukarı al
+            </Button>
+            <Button variant="secondary" disabled={isLast} onClick={() => onMove(1)}>
+              <ArrowDown size={16} /> Aşağı al
+            </Button>
+          </div>
+        </>
+      ) : (
+        <button
+          onClick={() => setMore(true)}
+          className="min-h-[52px] px-4 rounded-[14px] bg-surface-3 flex items-center gap-3 text-left"
+        >
+          <span className="flex-1 min-w-0">
+            <span className="block text-[15px] font-semibold">Diğer ayarlar</span>
+            <span className="block text-[13px] text-fg-tertiary truncate tnum">{summary}</span>
+          </span>
+          <ChevronDown size={18} className="text-fg-tertiary shrink-0" />
+        </button>
+      )}
 
       <div className="grid grid-cols-2 gap-2">
-        <Button variant="secondary" disabled={isFirst} onClick={() => onMove(-1)}>
-          <ArrowUp size={16} /> Yukarı
-        </Button>
-        <Button variant="secondary" disabled={isLast} onClick={() => onMove(1)}>
-          <ArrowDown size={16} /> Aşağı
-        </Button>
         <Button variant="secondary" onClick={onReplace}>
           <ArrowLeftRight size={15} /> Değiştir
         </Button>
@@ -69,12 +96,17 @@ export function ItemSheet({
   )
 }
 
-/** Telefon panelinde ve masaüstü ayrıntı sütununda ortak. */
-export function ItemFields({
-  item,
-  isLast,
-  onChange,
-}: Pick<ItemSheetProps, 'item' | 'isLast' | 'onChange'>) {
+/** Masaüstü ayrıntı sütunu: yer var, hepsi açık. */
+export function ItemFields(props: Pick<ItemSheetProps, 'item' | 'isLast' | 'onChange'>) {
+  return (
+    <>
+      <MainFields {...props} />
+      <ExtraFields {...props} />
+    </>
+  )
+}
+
+function MainFields({ item, onChange }: Pick<ItemSheetProps, 'item' | 'onChange'>) {
   return (
     <>
       <div className="grid grid-cols-2 gap-x-2 gap-y-3">
@@ -132,6 +164,17 @@ export function ItemFields({
         </div>
       </Field>
 
+    </>
+  )
+}
+
+function ExtraFields({
+  item,
+  isLast,
+  onChange,
+}: Pick<ItemSheetProps, 'item' | 'isLast' | 'onChange'>) {
+  return (
+    <>
       <Field label="Dinlenme (dk)">
         <div className="flex flex-wrap gap-1.5">
           {REST_OPTIONS.map(r => (

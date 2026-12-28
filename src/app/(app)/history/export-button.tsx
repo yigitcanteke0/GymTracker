@@ -1,10 +1,11 @@
 'use client'
 
 import { Download } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { createClient } from '@/lib/supabase/client'
 import { exportToCSV } from '@/lib/utils'
 
-export function HistoryExportButton() {
+export function HistoryExportButton({ full }: { full?: boolean }) {
   const handleExport = async () => {
     const supabase = createClient()
     const { data } = await supabase
@@ -42,12 +43,8 @@ export function HistoryExportButton() {
   }
 
   return (
-    <button
-      onClick={handleExport}
-      className="flex items-center gap-1.5 h-9 px-3 rounded-xl bg-surface-2 text-fg-secondary shadow-[inset_0_0_0_0.5px_var(--color-border)] hover:text-fg transition-colors text-[12.5px] font-semibold"
-    >
-      <Download size={13} strokeWidth={2.2} />
-      CSV
-    </button>
+    <Button variant="secondary" size={full ? 'lg' : 'sm'} onClick={handleExport}>
+      <Download size={full ? 16 : 14} /> {full ? 'Tüm antrenmanları tablo olarak indir' : 'CSV'}
+    </Button>
   )
 }

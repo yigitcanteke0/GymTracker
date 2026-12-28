@@ -1,0 +1,29 @@
+import { createClient } from '@/lib/supabase/client'
+import { exportToCSV } from '@/lib/utils'
+
+export async function downloadWorkoutCsv(workoutId: string, workoutName: string | null) {
+  const supabase = createClient()
+  const { data } = await supabase
+    .from('workout_sets')
+    .select('*, exercise:exercises(name, equipment, muscle_group:muscle_groups(name))')
+    .eq('workout_id', workoutId)
+    .order('exercise_order')
+    .order('set_number')
+
+  if (!data) return
+
+  const rows = data.map(s => ({
+    egzersiz: (s.exercise as { name?: string })?.name ?? '',
+    kas_grubu: ((s.exercise as { muscle_group?: { name?: string } })?.muscle_group as { name?: string })?.name ?? '',
+    ekipman: (s.exercise as { equipment?: string })?.equipment ?? '',
+    set_tipi: s.set_type,
+    set_no: s.set_number,
+    agirlik_kg: s.weight_kg,
+    tekrar: s.reps,
+    rir: s.rir,
+    hacim_kg: s.weight_kg * (s.reps ?? 0),
+    tamamlama: s.completed_at,
+  }))
+
+  exportToCSV(rows, `antrenman-${workoutName ?? workoutId}`)
+}

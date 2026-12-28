@@ -102,18 +102,18 @@ export function summarizeLastPerformance(perf: LastPerformance): string {
 
   if (allUniform) {
     if (sets.length === 1) {
-      return `${formatNum(first.weight_kg)}${first.weight_unit} × ${first.reps}`
+      return `${formatNum(first.weight_kg)} ${first.weight_unit} × ${first.reps}`
     }
-    return `${sets.length} × ${formatNum(first.weight_kg)}${first.weight_unit} × ${first.reps}`
+    return `${formatNum(first.weight_kg)} ${first.weight_unit} × ${first.reps}`
   }
 
   const heaviest = sets.reduce(
     (best, s) => (s.weight_kg > best.weight_kg ? s : best),
     sets[0]
   )
-  return `${sets.length} set · ${formatNum(heaviest.weight_kg)}${heaviest.weight_unit} × ${heaviest.reps}`
+  return `${formatNum(heaviest.weight_kg)} ${heaviest.weight_unit} × ${heaviest.reps}`
 }
 
 function formatNum(w: number): string {
-  return Number.isInteger(w) ? String(w) : w.toString()
+  return String(w).replace('.', ',')
 }
