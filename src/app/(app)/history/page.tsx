@@ -38,11 +38,13 @@ export default async function HistoryPage() {
             supabase
               .from('workout_sets')
               .select('workout_id, weight_kg, weight_unit, reps')
+              .neq('set_type', 'warmup')
               .in('workout_id', workoutIds),
           () =>
             supabase
               .from('workout_sets')
               .select('workout_id, weight_kg, reps')
+              .neq('set_type', 'warmup')
               .in('workout_id', workoutIds)
         )
       : null

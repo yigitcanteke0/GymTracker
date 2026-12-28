@@ -55,7 +55,7 @@ export default async function WorkoutDetailPage({ params }: PageProps) {
     }
   }
 
-  const totalVolume = (sets ?? []).reduce(
+  const totalVolume = (sets ?? []).filter(s => s.set_type !== 'warmup').reduce(
     (acc, s) =>
       acc +
       setVolumeKg(Number(s.weight_kg), s.reps ?? 0, s.weight_unit ?? 'kg'),
@@ -125,8 +125,10 @@ export default async function WorkoutDetailPage({ params }: PageProps) {
 }
 
 function DetailBlock({ group }: { group: WorkoutExerciseGroup }) {
+  const warmups = group.sets.filter(s => s.set_type === 'warmup')
+  const working = group.sets.filter(s => s.set_type !== 'warmup')
   const mg = group.exercise.muscle_group as MuscleGroup | undefined
-  const blockVol = group.sets.reduce(
+  const blockVol = working.reduce(
     (a, s) =>
       a + setVolumeKg(Number(s.weight_kg), s.reps ?? 0, s.weight_unit ?? 'kg'),
     0
@@ -142,14 +144,14 @@ function DetailBlock({ group }: { group: WorkoutExerciseGroup }) {
             {group.exercise.name}
           </div>
           <div className="text-[11.5px] text-fg-tertiary mt-px tnum">
-            {mg?.name ?? ''} · {group.sets.length} set ·{' '}
+            {mg?.name ?? ''} · {working.length} set ·{' '}
             {blockVol.toLocaleString('tr-TR')}kg hacim
           </div>
         </div>
       </div>
 
       <div className="flex flex-col">
-        {group.sets.map((s, i) => (
+        {[...warmups, ...working].map((s, i) => (
           <div
             key={s.id}
             className="grid items-center gap-3 py-2"
@@ -159,7 +161,7 @@ function DetailBlock({ group }: { group: WorkoutExerciseGroup }) {
             }}
           >
             <div className="text-[10.5px] font-bold text-fg-quaternary tnum tracking-[0.04em]">
-              {String(i + 1).padStart(2, '0')}
+              {i < warmups.length ? 'IS' : String(i + 1 - warmups.length).padStart(2, '0')}
             </div>
             <div className="text-[14px] font-semibold text-fg tnum tracking-[-0.005em]">
               {s.weight_kg}

@@ -15,7 +15,7 @@ const cell =
 export function HistoryDesktop({ data }: { data: TrainingData }) {
   const [supabase] = useState(createClient)
   const [workouts, setWorkouts] = useState(data.workouts)
-  const [sets, setSets] = useState(data.sets)
+  const [sets, setSets] = useState(() => [...data.warmups, ...data.sets])
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
   const [confirm, setConfirm] = useState(false)
@@ -33,7 +33,8 @@ export function HistoryDesktop({ data }: { data: TrainingData }) {
     return workouts
       .map(w => {
         const own = sets.filter(s => s.workout_id === w.id)
-        return { w, own, tons: own.reduce((a, s) => a + setVolume(s), 0) / 1000 }
+        const working = own.filter(s => s.set_type !== 'warmup')
+        return { w, own, count: working.length, tons: working.reduce((a, s) => a + setVolume(s), 0) / 1000 }
       })
       .filter(
         ({ w, own }) =>
@@ -47,7 +48,11 @@ export function HistoryDesktop({ data }: { data: TrainingData }) {
   const groups = useMemo(() => {
     const m = new Map<number, SetRow[]>()
     for (const s of current?.own ?? []) m.set(s.exercise_order, [...(m.get(s.exercise_order) ?? []), s])
-    return [...m.values()]
+    // Isınmalar önce
+    return [...m.values()].map(g => [
+      ...g.filter(s => s.set_type === 'warmup'),
+      ...g.filter(s => s.set_type !== 'warmup'),
+    ])
   }, [current])
 
   const fail = () => setError('Değişiklik kaydedilemedi. Bağlantını kontrol edip tekrar dene.')
@@ -73,13 +78,15 @@ export function HistoryDesktop({ data }: { data: TrainingData }) {
   const addSet = async (group: SetRow[]) => {
     setError('')
     const last = group[group.length - 1]
+    const nextNumber = Math.max(...group.map(s => s.set_number)) + 1
     const { data: row, error: err } = await supabase
       .from('workout_sets')
       .insert({
         workout_id: last.workout_id,
         exercise_id: last.exercise_id,
         exercise_order: last.exercise_order,
-        set_number: last.set_number + 1,
+        set_number: nextNumber,
+        set_type: last.set_type,
         weight_kg: last.weight_kg,
         weight_unit: last.weight_unit,
         reps: last.reps,
@@ -90,7 +97,7 @@ export function HistoryDesktop({ data }: { data: TrainingData }) {
       .single()
     if (err || !row) return fail()
     setSets(all =>
-      [...all, { ...last, id: row.id as string, set_number: last.set_number + 1 }].sort(
+      [...all, { ...last, id: row.id as string, set_number: nextNumber }].sort(
         (a, b) => a.exercise_order - b.exercise_order || a.set_number - b.set_number
       )
     )
@@ -131,7 +138,7 @@ export function HistoryDesktop({ data }: { data: TrainingData }) {
           />
         </div>
         <div className="flex flex-col gap-0.5">
-          {rows.map(({ w, own, tons }) => {
+          {rows.map(({ w, count, tons }) => {
             const on = w.id === current?.w.id
             const sub = on ? 'text-white/80' : 'text-fg-tertiary'
             return (
@@ -149,7 +156,7 @@ export function HistoryDesktop({ data }: { data: TrainingData }) {
               >
                 <span className="font-semibold text-[14px] truncate">{w.name || 'Antrenman'}</span>
                 <span className={sub}>{formatShortDate(w.started_at)}</span>
-                <span className={cn(sub, 'text-right')}>{own.length} set</span>
+                <span className={cn(sub, 'text-right')}>{count} set</span>
                 <span className={cn(sub, 'text-right')}>{nf(tons)} t</span>
               </button>
             )
@@ -177,7 +184,7 @@ export function HistoryDesktop({ data }: { data: TrainingData }) {
               />
               <p className="text-[14.5px] text-fg-tertiary tnum">
                 {formatDate(current.w.started_at)}, {formatMinutes(current.w.started_at, current.w.finished_at)}{' '}
-                sürdü. {current.own.length} set, {nf(current.tons)} ton.
+                sürdü. {current.count} set, {nf(current.tons)} ton.
               </p>
             </div>
             {confirm && (
@@ -221,7 +228,28 @@ export function HistoryDesktop({ data }: { data: TrainingData }) {
                   <tbody>
                     {g.map((s, i) => (
                       <tr key={s.id} className="group">
-                        <td>{i + 1}</td>
+                        <td>
+                          <button
+                            onClick={() =>
+                              patchSet(s, {
+                                set_type: s.set_type === 'warmup' ? 'working' : 'warmup',
+                              })
+                            }
+                            title={
+                              s.set_type === 'warmup'
+                                ? 'Isınma seti. Normal sete çevirmek için tıkla'
+                                : 'Isınma setine çevirmek için tıkla'
+                            }
+                            className={cn(
+                              'h-8 min-w-7 px-1 rounded-[8px] text-left hover:bg-surface-3 hover:text-fg',
+                              s.set_type === 'warmup' && 'text-accent-300'
+                            )}
+                          >
+                            {s.set_type === 'warmup'
+                              ? 'Isı'
+                              : g.slice(0, i + 1).filter(x => x.set_type !== 'warmup').length}
+                          </button>
+                        </td>
                         <td className="p-1">
                           <span className="flex items-center gap-1.5">
                             <NumberCell

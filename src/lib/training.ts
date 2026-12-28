@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
-import type { Exercise, MuscleGroup, WeightUnit, Workout } from '@/types'
+import type { Exercise, MuscleGroup, SetType, WeightUnit, Workout } from '@/types'
 import { KG_PER_LBS, setVolumeKg, toCanonicalKg } from '@/lib/weight'
 import { istanbulWeekStart } from '@/lib/program'
 
@@ -13,12 +13,15 @@ export interface SetRow {
   weight_unit: WeightUnit
   reps: number | null
   rir: number | null
+  set_type: SetType
 }
 
 export interface TrainingData {
   /** Bitmiş ve en az bir seti olan antrenmanlar, yeniden eskiye. */
   workouts: Workout[]
+  /** Çalışma setleri; istatistikler bunlardan hesaplanır. */
   sets: SetRow[]
+  warmups: SetRow[]
   exercises: Exercise[]
   muscleGroups: MuscleGroup[]
 }
@@ -30,7 +33,7 @@ async function fetchAllSets(supabase: SupabaseClient): Promise<SetRow[]> {
   for (let from = 0; ; from += PAGE) {
     const { data } = await supabase
       .from('workout_sets')
-      .select('id, workout_id, exercise_id, exercise_order, set_number, weight_kg, weight_unit, reps, rir')
+      .select('id, workout_id, exercise_id, exercise_order, set_number, weight_kg, weight_unit, reps, rir, set_type')
       .order('id')
       .range(from, from + PAGE - 1)
     out.push(...((data ?? []) as SetRow[]))
@@ -58,7 +61,8 @@ export async function fetchTraining(supabase: SupabaseClient): Promise<TrainingD
   const doneIds = new Set(done.map(w => w.id))
   return {
     workouts: done,
-    sets: sets.filter(s => doneIds.has(s.workout_id)),
+    sets: sets.filter(s => doneIds.has(s.workout_id) && s.set_type !== 'warmup'),
+    warmups: sets.filter(s => doneIds.has(s.workout_id) && s.set_type === 'warmup'),
     exercises: (exercises ?? []) as Exercise[],
     muscleGroups: (muscleGroups ?? []) as MuscleGroup[],
   }

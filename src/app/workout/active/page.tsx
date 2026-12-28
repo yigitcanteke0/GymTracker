@@ -2,7 +2,7 @@
 
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
-import { Plus, X, Check, Pencil, Timer, CloudOff } from 'lucide-react'
+import { Plus, X, Check, ListChecks, CloudOff } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import type {
   ActiveExercise,
@@ -28,17 +28,26 @@ import {
   DEFAULT_REST,
   buildPlan,
   carryWeight,
+  doneCount,
+  isDone,
+  isWarmup,
   mergePlan,
+  nextSetIdx,
   nextStep,
   planBlock,
   resumeBlock,
 } from '@/lib/program'
 import { useOnline } from '@/hooks/use-online'
-import { ExerciseCard } from '@/components/workout/exercise-card'
 import { ExercisePicker } from '@/components/workout/exercise-picker'
-import { SetComposer } from '@/components/workout/set-composer'
+import {
+  EntryPad,
+  ExerciseFocus,
+  PrimaryButton,
+  RestBar,
+  WorkoutOutline,
+} from '@/components/workout/workout-focus'
+import { Sheet } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
-import { Eyebrow } from '@/components/ui/eyebrow'
 import { LongPressButton } from '@/components/ui/long-press-button'
 
 export default function ActiveWorkoutPage() {
@@ -52,7 +61,6 @@ export default function ActiveWorkoutPage() {
   const workoutIdRef = useRef<string | null>(null)
   const creatingRef = useRef<Promise<string | null> | null>(null)
   const syncingRef = useRef(new Map<string, Promise<{ ok: boolean; id?: string }>>())
-  const cardRefs = useRef<(HTMLDivElement | null)[]>([])
 
   const [bootstrapped, setBootstrapped] = useState(false)
   const [workoutId, setWorkoutId] = useState<string | null>(null)
@@ -69,7 +77,7 @@ export default function ActiveWorkoutPage() {
   const [elapsed, setElapsed] = useState(0)
   const [resting, setResting] = useState(false)
   const [restRemain, setRestRemain] = useState(0)
-  const [editingName, setEditingName] = useState(false)
+  const [showOutline, setShowOutline] = useState(false)
 
   // ── Mount: resume from DB, fall back to snapshot, then flush pending
   useEffect(() => {
@@ -173,7 +181,6 @@ export default function ActiveWorkoutPage() {
               groupMap.set(snapEx.exercise_order, snapEx)
             } else {
               existing.target = snapEx.target
-              existing.warmups_done = snapEx.warmups_done
               // Add snapshot sets that aren't yet in DB
               for (const ss of snapEx.sets) {
                 if (!ss.id && !existing.sets.find(es => es.set_number === ss.set_number)) {
@@ -310,11 +317,6 @@ export default function ActiveWorkoutPage() {
   }, [workoutName, workoutId, bootstrapped, supabase])
 
   // ── Derived ───────────────────────────────────────────────────────
-  const totalSets = exercises.reduce((a, e) => a + e.sets.length, 0)
-  const doneSets = exercises.reduce(
-    (a, e) => a + e.sets.filter(s => s.completed).length,
-    0
-  )
   const pendingSyncSets = exercises.reduce(
     (a, e) => a + e.sets.filter(s => s.completed && !s.id).length,
     0
@@ -326,8 +328,7 @@ export default function ActiveWorkoutPage() {
     if (activeSetOverride !== null && activeBlockData.sets[activeSetOverride]) {
       return activeSetOverride
     }
-    const idx = activeBlockData.sets.findIndex(s => !s.completed)
-    return idx === -1 ? activeBlockData.sets.length - 1 : idx
+    return nextSetIdx(activeBlockData)
   }, [activeBlockData, activeSetOverride])
 
   // ── Helpers ───────────────────────────────────────────────────────
@@ -392,7 +393,7 @@ export default function ActiveWorkoutPage() {
         weight_kg: set.weight_kg,
         weight_unit: set.weight_unit,
         reps: set.reps,
-        rir: set.rir,
+        rir: isWarmup(set) ? null : set.rir,
         set_type: set.set_type,
       }
 
@@ -446,15 +447,11 @@ export default function ActiveWorkoutPage() {
     [exercises, writeSet]
   )
 
-  // Program akışında aktif hareketi görünür tut
   const hasPlan = exercises.some(e => e.target)
+  // Hareket değişince başlıktan başla
   useEffect(() => {
-    if (!bootstrapped || !hasPlan) return
-    const el = cardRefs.current[activeBlock]
-    if (!el) return
-    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    el.scrollIntoView({ block: 'start', behavior: smooth ? 'smooth' : 'auto' })
-  }, [activeBlock, bootstrapped, hasPlan])
+    window.scrollTo(0, 0)
+  }, [activeBlock])
 
   // ── Reconnect: flush any pending sets ─────────────────────────────
   useEffect(() => {
@@ -608,11 +605,12 @@ export default function ActiveWorkoutPage() {
     [exercises, activeSetOverride, supabase]
   )
 
-  const handleAddSet = useCallback((blockIdx: number) => {
+  const handleAddSet = useCallback((blockIdx: number, type: SetType = 'working') => {
     setExercises(prev =>
       prev.map((e, bi) => {
         if (bi !== blockIdx) return e
-        const last = e.sets[e.sets.length - 1]
+        const last =
+          [...e.sets].reverse().find(s => s.set_type === type) ?? e.sets[e.sets.length - 1]
         return {
           ...e,
           sets: [
@@ -624,7 +622,7 @@ export default function ActiveWorkoutPage() {
               weight_unit: last?.weight_unit ?? e.exercise.weight_unit ?? 'kg',
               reps: last?.reps ?? 10,
               rir: last?.rir ?? 2,
-              set_type: 'working' as SetType,
+              set_type: type,
               completed: false,
             },
           ],
@@ -640,6 +638,7 @@ export default function ActiveWorkoutPage() {
     const set = activeBlockData.sets[activeSetIdx]
     if (!set) return
     const wasNotCompleted = !set.completed
+    const warm = isWarmup(set)
 
     // 1) Optimistic local mark — UI is instant regardless of network
     const markDone = (blocks: ActiveExercise[]) =>
@@ -657,16 +656,16 @@ export default function ActiveWorkoutPage() {
         }
       })
     setExercises(markDone)
-    const step = activeBlockData.target
-      ? nextStep(markDone(exercises), activeBlock)
-      : null
+    // Isınmadan sonra dinlenme sayacı ve hareket değişimi yok
+    const step =
+      activeBlockData.target && !warm ? nextStep(markDone(exercises), activeBlock) : null
 
     // 2) Feedback + rest immediately (don't wait for network)
     if (wasNotCompleted) {
       if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
         navigator.vibrate?.(20)
       }
-      const rest = step ? step.rest : true
+      const rest = warm ? false : step ? step.rest : true
       setRestRemain(rest ? activeBlockData.target?.rest_sec ?? DEFAULT_REST : 0)
       setResting(rest)
     }
@@ -675,10 +674,8 @@ export default function ActiveWorkoutPage() {
     // 3) Auto-advance to next block if last set
     if (step) {
       setActiveBlock(step.block)
-    } else if (wasNotCompleted) {
-      const allDone = activeBlockData.sets.every(
-        (s, i) => i === activeSetIdx || s.completed
-      )
+    } else if (wasNotCompleted && !activeBlockData.target) {
+      const allDone = isDone(markDone(exercises)[activeBlock])
       if (allDone && activeBlock < exercises.length - 1) {
         setTimeout(() => setActiveBlock(b => b + 1), 100)
       }
@@ -835,212 +832,178 @@ export default function ActiveWorkoutPage() {
     )
   }
 
-  // Programın tüm setleri bitti ve düzeltilen bir set yok → giriş paneli yerine bitir
-  const planDone = hasPlan && totalSets > 0 && doneSets === totalSets && activeSetOverride === null
-
   const elapsedMin = Math.floor(elapsed / 60)
-  const elapsedSec = elapsed % 60
+  const block = activeBlockData
+  const everythingDone = exercises.length > 0 && exercises.every(isDone)
+  const partner = block?.target?.superset_with_next
+    ? exercises[activeBlock + 1]
+    : exercises[activeBlock - 1]?.target?.superset_with_next
+      ? exercises[activeBlock - 1]
+      : undefined
+
+  const go = (i: number) => {
+    setActiveBlock(i)
+    setActiveSetOverride(null)
+    setShowOutline(false)
+  }
+  const openPicker = () => {
+    setShowOutline(false)
+    setShowPicker(true)
+  }
+  const finishButton = (
+    <LongPressButton variant="success" size="xl" onComplete={handleFinish} disabled={saving}>
+      <Check size={18} strokeWidth={2.5} />
+      {saving ? 'Kaydediliyor…' : 'Bitirmek için basılı tut'}
+    </LongPressButton>
+  )
 
   return (
-    <div className="flex flex-col min-h-screen bg-bg lg:max-w-2xl lg:mx-auto">
-      {/* Sticky header */}
-      <div className="sticky top-0 z-[8] px-3.5 pb-3 pt-[calc(env(safe-area-inset-top,0px)+0.625rem)] bg-bg">
-        <div className="flex items-center gap-2.5">
+    <div className="flex flex-col min-h-dvh bg-bg lg:max-w-xl lg:mx-auto">
+      {/* Başlık */}
+      <header className="sticky top-0 z-[8] px-4 pb-3 pt-[calc(env(safe-area-inset-top,0px)+0.5rem)] bg-bg">
+        <div className="flex items-center gap-2">
           <button
             onClick={handleClose}
-            aria-label="Kapat"
-            className="w-9 h-9 rounded-xl bg-surface-2 text-fg-secondary shadow-[inset_0_0_0_0.5px_var(--color-border)] flex items-center justify-center"
+            aria-label="Antrenman ekranını kapat"
+            className="w-11 h-11 -ml-2.5 rounded-[13px] text-fg-secondary flex items-center justify-center active:bg-surface-3"
           >
-            <X size={18} />
+            <X size={22} />
           </button>
-          <div className="flex-1 min-w-0">
-            <Eyebrow>Aktif Antrenman</Eyebrow>
-            {editingName ? (
-              <input
-                autoFocus
-                value={workoutName}
-                onChange={e => setWorkoutName(e.target.value)}
-                onBlur={() => setEditingName(false)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') setEditingName(false)
-                }}
-                placeholder="Antrenman adı"
-                className="w-full bg-transparent text-fg font-semibold text-[17px] tracking-[-0.01em] placeholder-fg-quaternary outline-none"
-              />
-            ) : (
-              <button
-                onClick={() => setEditingName(true)}
-                className="text-fg font-semibold text-[17px] tracking-[-0.01em] inline-flex items-center gap-1.5"
-              >
-                <span>{workoutName || 'Yeni Antrenman'}</span>
-                <Pencil size={13} className="text-fg-tertiary" />
-              </button>
-            )}
-          </div>
-          <div className="inline-flex items-center gap-1.5 h-9 px-3 rounded-xl bg-surface-2 shadow-[inset_0_0_0_0.5px_var(--color-border)] text-[14px] font-semibold text-fg-secondary tnum">
-            <Timer size={14} className="text-fg-tertiary" />
-            {elapsedMin}:{String(elapsedSec).padStart(2, '0')}
-          </div>
+          <p className="flex-1 min-w-0 truncate text-[15px] font-semibold">
+            {workoutName || 'Antrenman'}
+            <span className="ml-2 font-normal text-fg-tertiary tnum">{elapsedMin} dk</span>
+          </p>
+          {exercises.length > 0 && (
+            <button
+              onClick={() => setShowOutline(true)}
+              aria-label="Tüm hareketleri göster"
+              className="h-11 px-3.5 rounded-[13px] bg-surface-2 shadow-[inset_0_0_0_0.5px_var(--color-border)] inline-flex items-center gap-2 text-[14px] font-semibold tnum active:bg-surface-3"
+            >
+              <ListChecks size={17} /> {activeBlock + 1}/{exercises.length}
+            </button>
+          )}
         </div>
-        {pendingSyncSets > 0 && (
-          <div className="mt-2 flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-950/40 text-amber-400 text-[11px] font-semibold shadow-[inset_0_0_0_0.5px_rgb(245_158_11_/_0.3)]">
-            <CloudOff size={12} />
-            <span>
-              {pendingSyncSets} set yerel olarak kaydedildi · bağlantı kurulunca
-              senkronize olur
-            </span>
+        {exercises.length > 0 && (
+          <div aria-hidden className="mt-2 flex gap-1">
+            {exercises.map((b, i) => {
+              const total = b.sets.filter(s => !isWarmup(s)).length
+              return (
+                <span key={b.exercise_order} className="flex-1 h-1 rounded-full bg-surface-3 overflow-hidden">
+                  <span
+                    className={`block h-full rounded-full transition-[width] duration-300 ${i === activeBlock ? 'bg-accent-300' : 'bg-accent-500'}`}
+                    style={{ width: `${total ? (doneCount(b) / total) * 100 : 0}%` }}
+                  />
+                </span>
+              )
+            })}
           </div>
         )}
-      </div>
+        {pendingSyncSets > 0 && !online && (
+          <p className="mt-2 flex items-center gap-1.5 text-amber-400 text-[13px]">
+            <CloudOff size={13} />
+            {pendingSyncSets} set telefonda kayıtlı, bağlantı gelince gönderilecek
+          </p>
+        )}
+      </header>
 
-      {/* Progress */}
-      {totalSets > 0 && (
-        <div className="px-3.5 pb-2">
-          <div className="flex justify-between items-baseline mb-1.5">
-            <Eyebrow>İlerleme</Eyebrow>
-            <span className="text-[12px] font-semibold text-fg-secondary tnum">
-              {doneSets}/{totalSets} set
-            </span>
-          </div>
-          <div className="h-[5px] rounded-full bg-surface-3 shadow-[inset_0_0_0_0.5px_var(--color-border)] overflow-hidden relative">
-            <div
-              className="h-full bg-gradient-to-r from-accent-700 to-accent-500 rounded-full transition-[width] duration-500 ease-[cubic-bezier(.4,0,.2,1)]"
-              style={{
-                width: `${(doneSets / totalSets) * 100}%`,
-                boxShadow: '0 0 12px var(--color-accent-950)',
-              }}
-            />
-          </div>
+      {!block ? (
+        <div className="flex-1 flex flex-col items-center justify-center gap-5 px-6 text-center">
+          <p className="text-[17px] font-semibold">Hangi hareketle başlıyorsun?</p>
+          <Button size="lg" onClick={openPicker}>
+            <Plus size={18} strokeWidth={2.5} /> Hareket ekle
+          </Button>
         </div>
-      )}
-
-      {/* Exercise list */}
-      <div className="flex-1 px-3.5 pb-5 flex flex-col gap-2.5 [overflow-anchor:none]">
-        {exercises.length === 0 ? (
-          <div className="flex flex-col items-center justify-center gap-5 py-24 text-center">
-            <div className="w-20 h-20 rounded-2xl bg-surface-2 shadow-[inset_0_0_0_0.5px_var(--color-border)] flex items-center justify-center">
-              <Plus size={32} className="text-fg-tertiary" strokeWidth={2.2} />
-            </div>
-            <div className="space-y-1">
-              <p className="text-fg font-semibold text-lg tracking-tight">
-                Antrenman başladı
-              </p>
-              <p className="text-fg-tertiary text-sm">İlk egzersizini ekle</p>
-            </div>
-          </div>
-        ) : (
-          exercises.map((eg, idx) => (
-            <div
-              key={`${eg.exercise.id}-${eg.exercise_order}`}
-              ref={el => {
-                cardRefs.current[idx] = el
-              }}
-              style={{ scrollMarginTop: 'calc(env(safe-area-inset-top, 0px) + 68px)' }}
-            >
-            <ExerciseCard
-              exerciseGroup={eg}
-              previousSets={previousSetsMap[eg.exercise.id]}
-              isCurrent={idx === activeBlock}
-              activeSetIdx={idx === activeBlock ? activeSetIdx : -1}
-              onSetClick={(setIdx) => handleSetClick(idx, setIdx)}
-              onAddSet={() => handleAddSet(idx)}
-              onDeleteSet={(setIdx) => handleDeleteSet(idx, setIdx)}
-              onActivate={() => {
-                setActiveBlock(idx)
-                setActiveSetOverride(null)
-              }}
+      ) : (
+        <>
+          <main className="flex-1 pt-1 pb-4">
+            <ExerciseFocus
+              block={block}
+              index={activeBlock}
+              total={exercises.length}
+              partner={partner?.exercise.name}
+              previous={previousSetsMap[block.exercise.id]}
+              activeIdx={activeSetIdx}
+              onSelect={idx => handleSetClick(activeBlock, idx)}
+              onMove={d => go(activeBlock + d)}
+              onAddSet={() => handleAddSet(activeBlock)}
+              onAddWarmup={
+                doneCount(block) === 0 ? () => handleAddSet(activeBlock, 'warmup') : undefined
+              }
               onReplace={
-                eg.target && !eg.sets.some(s => s.completed)
+                block.target && !block.sets.some(s => s.completed)
                   ? () => {
-                      setReplaceIdx(idx)
+                      setReplaceIdx(activeBlock)
                       setShowPicker(true)
                     }
                   : undefined
               }
             />
-            </div>
-          ))
-        )}
+          </main>
 
-        {exercises.length > 0 && (
-          <div className="flex gap-2.5 pt-1 pb-2">
-            <Button
-              variant="secondary"
-              size="lg"
-              className="flex-1 min-w-0 px-3"
-              onClick={() => setShowPicker(true)}
-            >
-              <Plus size={16} strokeWidth={2.5} />
-              Egzersiz Ekle
-            </Button>
-            <LongPressButton
-              variant="success"
-              size="lg"
-              full={false}
-              className="flex-1 min-w-0 px-3 whitespace-nowrap"
-              onComplete={handleFinish}
-              disabled={saving}
-            >
-              <Check size={16} strokeWidth={2.5} />
-              {saving ? 'Kaydediliyor…' : 'Bitir — Basılı Tut'}
-            </LongPressButton>
+          <div className="sticky bottom-0 z-10 bg-bg border-t border-border px-4 pt-3 flex flex-col gap-2 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)]">
+            {resting && (
+              <RestBar
+                remain={restRemain}
+                onSkip={() => {
+                  setResting(false)
+                  setRestRemain(0)
+                }}
+              />
+            )}
+            {activeSetIdx >= 0 ? (
+              <EntryPad
+                block={block}
+                setIdx={activeSetIdx}
+                picked={activeSetOverride !== null}
+                onUpdate={updateActiveSet}
+                onComplete={completeActiveSet}
+                onDelete={() => handleDeleteSet(activeBlock, activeSetIdx)}
+                onCancel={() => setActiveSetOverride(null)}
+              />
+            ) : everythingDone && hasPlan ? (
+              <>
+                <p className="pb-1 text-center text-[16px] font-semibold">Tüm setler tamam 💪</p>
+                {finishButton}
+              </>
+            ) : hasPlan ? (
+              <PrimaryButton onClick={() => go(nextStep(exercises, activeBlock).block)}>
+                Sıradaki harekete geç
+              </PrimaryButton>
+            ) : (
+              <>
+                <PrimaryButton onClick={() => handleAddSet(activeBlock)}>
+                  <Plus size={19} strokeWidth={2.6} /> Bir set daha
+                </PrimaryButton>
+                <Button size="lg" full variant="secondary" onClick={openPicker}>
+                  Başka harekete geç
+                </Button>
+                {finishButton}
+              </>
+            )}
           </div>
-        )}
-
-        {exercises.length === 0 && (
-          <div className="pt-2">
-            <Button
-              variant="secondary"
-              size="lg"
-              full
-              onClick={() => setShowPicker(true)}
-            >
-              <Plus size={18} strokeWidth={2.5} />
-              Egzersiz Ekle
-            </Button>
-          </div>
-        )}
-      </div>
-
-      {/* Bottom composer */}
-      {planDone && (
-        <div
-          className="sticky bottom-0 z-10 bg-bg px-3 pt-3 flex flex-col gap-2.5 pb-[calc(env(safe-area-inset-bottom,0px)+0.875rem)]"
-          style={{ borderTop: '0.5px solid var(--color-border)' }}
-        >
-          <p className="px-1 text-[14px] font-semibold text-fg">
-            Programdaki tüm setler tamam 💪
-          </p>
-          <LongPressButton
-            variant="success"
-            size="lg"
-            onComplete={handleFinish}
-            disabled={saving}
-          >
-            <Check size={16} strokeWidth={2.5} />
-            {saving ? 'Kaydediliyor…' : 'Antrenmanı Bitir — Basılı Tut'}
-          </LongPressButton>
-        </div>
+        </>
       )}
-      {!planDone && activeBlockData && activeSetIdx >= 0 && (
-        <SetComposer
-          exerciseGroup={activeBlockData}
-          setIdx={activeSetIdx}
-          previousSets={previousSetsMap[activeBlockData.exercise.id]}
-          resting={resting}
-          restRemain={restRemain}
-          onSkipRest={() => {
-            setResting(false)
-            setRestRemain(0)
-          }}
-          onUpdate={updateActiveSet}
-          onComplete={completeActiveSet}
-          onWarmup={n =>
-            setExercises(prev =>
-              prev.map((b, i) => (i === activeBlock ? { ...b, warmups_done: n } : b))
-            )
-          }
-        />
+
+      {showOutline && (
+        <Sheet title="Tüm hareketler" onClose={() => setShowOutline(false)}>
+          <WorkoutOutline blocks={exercises} current={activeBlock} onSelect={go} />
+          <button
+            onClick={openPicker}
+            className="-mt-2 h-11 inline-flex items-center justify-center gap-1.5 rounded-[13px] text-[15px] font-semibold text-accent-300 active:bg-surface-3"
+          >
+            <Plus size={17} strokeWidth={2.5} /> Hareket ekle
+          </button>
+          {finishButton}
+          <label className="flex flex-col gap-1.5 text-[13px] text-fg-tertiary">
+            Antrenman adı
+            <input
+              value={workoutName}
+              onChange={e => setWorkoutName(e.target.value)}
+              placeholder="Antrenman"
+              className="h-12 px-4 rounded-[14px] bg-surface-3 text-fg font-medium outline-none focus:shadow-[inset_0_0_0_1px_var(--color-accent-500)]"
+            />
+          </label>
+        </Sheet>
       )}
     </div>
   )

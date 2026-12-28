@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { WeightUnit } from '@/types'
+import { toCanonicalKg } from '@/lib/weight'
 
 export interface PreviousSet {
   weight_kg: number
@@ -34,6 +35,7 @@ export async function fetchLastPerformanceMap(
     .select(
       'exercise_id, workout_id, set_number, weight_kg, weight_unit, reps, rir, completed_at'
     )
+    .neq('set_type', 'warmup')
     .order('completed_at', { ascending: false })
     .limit(limit)
 
@@ -67,10 +69,23 @@ export async function fetchLastPerformanceMap(
   }
 
   for (const eid in map) {
-    map[eid].sets.sort((a, b) => a.set_number - b.set_number)
+    map[eid].sets = dropUnmarkedWarmups(
+      map[eid].sets.sort((a, b) => a.set_number - b.set_number)
+    )
   }
 
   return map
+}
+
+/**
+ * Isınma olarak işaretlenmeden girilmiş baştaki hafif setleri (en ağır setin
+ * %60'ından azı) ayıklar; yoksa sonraki antrenmana ısınma ağırlığı önerilir.
+ */
+function dropUnmarkedWarmups(sets: PreviousSet[]): PreviousSet[] {
+  const kg = (s: PreviousSet) => toCanonicalKg(s.weight_kg, s.weight_unit)
+  const top = Math.max(0, ...sets.map(kg))
+  const first = sets.findIndex(s => kg(s) >= top * 0.6)
+  return first > 0 ? sets.slice(first) : sets
 }
 
 /**

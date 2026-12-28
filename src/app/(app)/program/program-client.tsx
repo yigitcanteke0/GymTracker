@@ -1,19 +1,15 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ClipboardPaste, Copy, Link2, Plus, Settings2, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ClipboardPaste, Copy, Link2, Plus, Settings2, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { unwrap, withRetry } from '@/lib/retry'
 import {
-  WEEKDAYS,
-  WEEKDAYS_SHORT,
   cloneDay,
   fixSupersets,
   formatTarget,
-  istanbulWeekday,
+  moveDay,
   newId,
-  pickDay,
-  sortDays,
 } from '@/lib/program'
 import { exerciseGlyph } from '@/lib/glyph-map'
 import type { Exercise, MuscleGroup, Program, ProgramDay, ProgramExercise } from '@/types'
@@ -50,7 +46,7 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
   const program = programs.find(p => p.id === programId) ?? null
   const [dayId, setDayId] = useState<string | null>(() => {
     const p = initialPrograms.find(x => x.is_active) ?? initialPrograms[0]
-    return p ? pickDay(p.days, istanbulWeekday(), new Set())?.id ?? null : null
+    return p?.days[0]?.id ?? null
   })
   const day = program?.days.find(d => d.id === dayId) ?? program?.days[0] ?? null
 
@@ -150,7 +146,7 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
     const next = { ...day, ...patch }
     next.exercises = fixSupersets(next.exercises)
     const days = program.days.map(d => (d.id === day.id ? next : d))
-    edit({ ...program, days: 'weekday' in patch ? sortDays(days) : days })
+    edit({ ...program, days })
   }
 
   // ── Program işlemleri ─────────────────────────────────────────────
@@ -183,14 +179,14 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
     const created = data as Program
     setPrograms(ps => [...ps, created])
     setProgramId(created.id)
-    setDayId(pickDay(days, istanbulWeekday(), new Set())?.id ?? null)
+    setDayId(days[0]?.id ?? null)
     await activate(created.id)
     return null
   }
 
   const createEmpty = async () => {
     const err = await createProgram('Yeni program', [
-      { id: newId(), name: 'Gün 1', weekday: null, exercises: [] },
+      { id: newId(), name: 'Gün 1', exercises: [] },
     ])
     if (err) setSaveState('error')
   }
@@ -220,7 +216,6 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
     const d: ProgramDay = {
       id: newId(),
       name: `Gün ${program.days.length + 1}`,
-      weekday: null,
       exercises: [],
     }
     edit({ ...program, days: [...program.days, d] })
@@ -371,7 +366,7 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
                 onClick={() => setDayId(d.id)}
                 className="h-10"
               >
-                {d.weekday !== null ? WEEKDAYS_SHORT[d.weekday] : d.name}
+                {d.name}
               </Chip>
             ))}
             <Chip onClick={addDay} aria-label="Gün ekle" className="h-10">
@@ -390,7 +385,7 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
                     {day.name}
                   </span>
                   <span className="block text-[12.5px] text-fg-tertiary">
-                    {day.weekday !== null ? WEEKDAYS[day.weekday] : 'Güne bağlı değil'}
+                    {program.days.indexOf(day) + 1}. gün
                   </span>
                 </span>
                 <span className="text-[13px] font-semibold text-accent-300">Günü düzenle</span>
@@ -465,25 +460,24 @@ export function ProgramClient({ initialPrograms, initialExercises, muscleGroups 
             />
           </label>
           <div className="flex flex-col gap-1.5">
-            <span className="text-[13px] font-semibold text-fg-tertiary">Haftanın günü</span>
-            <div className="grid grid-cols-4 gap-1.5">
-              {WEEKDAYS_SHORT.map((w, i) => (
-                <Chip
-                  key={w}
-                  active={day.weekday === i}
-                  onClick={() => editDay({ weekday: i })}
-                  className="h-10"
-                >
-                  {w}
-                </Chip>
-              ))}
-              <Chip
-                active={day.weekday === null}
-                onClick={() => editDay({ weekday: null })}
-                className="h-10"
+            <span className="text-[13px] font-semibold text-fg-tertiary">
+              Sırası: {program.days.indexOf(day) + 1}/{program.days.length}
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                variant="secondary"
+                disabled={program.days[0].id === day.id}
+                onClick={() => edit({ ...program, days: moveDay(program.days, day.id, -1) })}
               >
-                Yok
-              </Chip>
+                <ArrowUp size={16} /> Öne al
+              </Button>
+              <Button
+                variant="secondary"
+                disabled={program.days[program.days.length - 1].id === day.id}
+                onClick={() => edit({ ...program, days: moveDay(program.days, day.id, 1) })}
+              >
+                <ArrowDown size={16} /> Arkaya al
+              </Button>
             </div>
           </div>
           <Button

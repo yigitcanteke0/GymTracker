@@ -65,8 +65,6 @@ export interface ProgramExercise extends ProgramTarget {
 export interface ProgramDay {
   id: string
   name: string
-  /** 0 = Pazartesi … 6 = Pazar, null = güne bağlı değil */
-  weekday: number | null
   exercises: ProgramExercise[]
 }
 
@@ -123,6 +121,4 @@ export interface ActiveExercise {
   sets: ActiveSet[]
   /** Programdan geldiyse hedefler. */
   target?: ProgramTarget
-  /** Yapılan ısınma seti sayısı — sadece arayüzde, geçmişe yazılmaz. */
-  warmups_done?: number
 }

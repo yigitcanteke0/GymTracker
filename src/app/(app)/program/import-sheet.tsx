@@ -3,7 +3,6 @@
 import { useMemo, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import {
-  WEEKDAYS_SHORT,
   formatTarget,
   guessEquipment,
   guessMuscleGroup,
@@ -15,11 +14,11 @@ import type { Exercise, MuscleGroup, ProgramDay } from '@/types'
 import { Button } from '@/components/ui/button'
 import { Sheet } from '@/components/ui/sheet'
 
-const PLACEHOLDER = `PAZARTESİ: Push 1
+const PLACEHOLDER = `1. Gün: Push 1
 1. Chest Press: 2x5-6, RIR 1 (2 ısınma)
 2. Lateral Raise: 2x8-10, Failure
 
-SALI: Pull 1
+2. Gün: Pull 1
 1. Lat Pulldown: 3x6-8, RIR 1`
 
 interface ImportSheetProps {
@@ -113,8 +112,7 @@ export function ImportSheet({
           {parsed.days.map((d, i) => (
             <div key={i}>
               <p className="text-[13.5px] font-semibold text-accent-300">
-                {d.weekday !== null && `${WEEKDAYS_SHORT[d.weekday]} · `}
-                {d.name}
+                {i + 1}. {d.name}
               </p>
               {d.exercises.map((e, j) => {
                 const m = matchExercise(e.name, exercises)

@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowDown,
+  ArrowLeft,
   ArrowLeftRight,
+  ArrowRight,
   ArrowUp,
   Check,
   ClipboardCopy,
@@ -18,16 +20,14 @@ import {
 } from 'lucide-react'
 import type { Exercise, MuscleGroup, Program, ProgramDay, ProgramExercise } from '@/types'
 import {
-  WEEKDAYS,
-  WEEKDAYS_SHORT,
   cloneDay,
   estimateMinutes,
   fixSupersets,
   formatTarget,
+  moveDay,
   moveItem,
   newId,
   programToText,
-  sortDays,
 } from '@/lib/program'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -62,7 +62,7 @@ interface ProgramBoardProps {
   onNewExercise: () => void
 }
 
-/** Geniş ekran: haftanın tamamı yan yana, sağda ayrıntı / özet / kütüphane. */
+/** Geniş ekran: programın tamamı yan yana, sağda ayrıntı / özet / kütüphane. */
 export function ProgramBoard(props: ProgramBoardProps) {
   const { program, exercises, muscleGroups, dayId, itemId, onEdit, onUndo } = props
   const [tab, setTab] = useState<'summary' | 'library'>('summary')
@@ -79,8 +79,7 @@ export function ProgramBoard(props: ProgramBoardProps) {
 
   const setDays = (days: ProgramDay[]) => onEdit({ ...program, days })
   const setDay = (id: string, patch: Partial<ProgramDay>) => {
-    const days = program.days.map(d => (d.id === id ? { ...d, ...patch } : d))
-    setDays('weekday' in patch ? sortDays(days) : days)
+    setDays(program.days.map(d => (d.id === id ? { ...d, ...patch } : d)))
   }
 
   const insertExercise = (ex: Exercise, dayId: string, index: number) => {
@@ -205,7 +204,7 @@ export function ProgramBoard(props: ProgramBoardProps) {
 
       <div className="flex gap-5 items-start">
         <div className="flex-1 min-w-0 grid gap-3 grid-cols-[repeat(auto-fill,minmax(250px,1fr))] items-stretch">
-          {program.days.map(day => {
+          {program.days.map((day, dayIdx) => {
             const sets = day.exercises.reduce((a, e) => a + e.sets, 0)
             const over = drop?.dayId === day.id
             return (
@@ -247,14 +246,33 @@ export function ProgramBoard(props: ProgramBoardProps) {
                     aria-label="Gün adı"
                     className="flex-1 min-w-0 bg-transparent font-semibold !text-[16px] tracking-[-0.01em] outline-none rounded-md focus:bg-surface-3"
                   />
+                  <div className="hidden group-hover/day:flex group-focus-within/day:flex shrink-0">
+                  <button
+                    onClick={() => setDays(moveDay(program.days, day.id, -1))}
+                    disabled={dayIdx === 0}
+                    aria-label={`${day.name} gününü öne al`}
+                    title="Sırada öne al"
+                    className={cn(iconBtn, 'w-7 h-7')}
+                  >
+                    <ArrowLeft size={14} />
+                  </button>
+                  <button
+                    onClick={() => setDays(moveDay(program.days, day.id, 1))}
+                    disabled={dayIdx === program.days.length - 1}
+                    aria-label={`${day.name} gününü arkaya al`}
+                    title="Sırada arkaya al"
+                    className={cn(iconBtn, 'w-7 h-7')}
+                  >
+                    <ArrowRight size={14} />
+                  </button>
                   <button
                     onClick={() => {
-                      const copy = { ...cloneDay(day), weekday: null, name: `${day.name} (kopya)` }
+                      const copy = { ...cloneDay(day), name: `${day.name} (kopya)` }
                       setDays([...program.days, copy])
                     }}
                     aria-label={`${day.name} gününü çoğalt`}
                     title="Günü çoğalt"
-                    className={cn(iconBtn, 'w-7 h-7 opacity-0 group-hover/day:opacity-100 focus-visible:opacity-100')}
+                    className={cn(iconBtn, 'w-7 h-7')}
                   >
                     <Copy size={14} />
                   </button>
@@ -263,29 +281,14 @@ export function ProgramBoard(props: ProgramBoardProps) {
                     disabled={program.days.length === 1}
                     aria-label={`${day.name} gününü sil`}
                     title="Günü sil"
-                    className={cn(iconBtn, 'w-7 h-7 opacity-0 group-hover/day:opacity-100 focus-visible:opacity-100 hover:text-red-400')}
+                    className={cn(iconBtn, 'w-7 h-7 hover:text-red-400')}
                   >
                     <Trash2 size={14} />
                   </button>
+                  </div>
                 </div>
                 <div className="flex items-center justify-between gap-2 pl-1 mb-2 text-[12.5px] text-fg-tertiary tnum">
-                  <select
-                    value={day.weekday ?? ''}
-                    onChange={e =>
-                      setDay(day.id, {
-                        weekday: e.target.value === '' ? null : Number(e.target.value),
-                      })
-                    }
-                    aria-label={`${day.name} haftanın günü`}
-                    className="bg-transparent !text-[12.5px] text-fg-secondary outline-none cursor-pointer -ml-1 rounded focus-visible:outline-2 focus-visible:outline-accent-400 [&>option]:bg-surface-elevated"
-                  >
-                    {WEEKDAYS.map((w, i) => (
-                      <option key={w} value={i}>
-                        {w}
-                      </option>
-                    ))}
-                    <option value="">Gün yok</option>
-                  </select>
+                  <span className="text-fg-secondary">{dayIdx + 1}. gün</span>
                   <span title="Set başına 40 sn ve dinlenmelerle tahmin edilir">
                     {sets} set, ~{estimateMinutes(day)} dk
                   </span>
@@ -441,7 +444,6 @@ export function ProgramBoard(props: ProgramBoardProps) {
                 >
                   {program.days.map(d => (
                     <option key={d.id} value={d.id}>
-                      {d.weekday !== null ? `${WEEKDAYS_SHORT[d.weekday]}, ` : ''}
                       {d.name}
                     </option>
                   ))}
@@ -494,7 +496,7 @@ export function ProgramBoard(props: ProgramBoardProps) {
               <div role="tablist" className="grid grid-cols-2 p-1 rounded-[12px] bg-surface-3">
                 {(
                   [
-                    ['summary', 'Haftalık dağılım'],
+                    ['summary', 'Kas dağılımı'],
                     ['library', 'Hareketler'],
                   ] as const
                 ).map(([id, label]) => (
@@ -552,7 +554,7 @@ function DropLine() {
   )
 }
 
-/** Kas grubu × gün: haftalık çalışma setlerinin dağılımı. */
+/** Kas grubu × gün: bir turdaki çalışma setlerinin dağılımı. */
 function MuscleMatrix({
   program,
   byId,
@@ -581,7 +583,7 @@ function MuscleMatrix({
   return (
     <div className="flex flex-col gap-3">
       <p className="text-[13px] leading-relaxed text-fg-tertiary">
-        Haftada <span className="text-fg font-semibold tnum">{total} set</span>. Her hareket ana
+        Programın bir turunda <span className="text-fg font-semibold tnum">{total} set</span>. Her hareket ana
         kas grubuna sayılır, ısınma dahil değildir.
       </p>
       <table className="w-full table-fixed text-[12.5px] tnum">
@@ -590,9 +592,9 @@ function MuscleMatrix({
             <th scope="col" className="w-[68px] text-left font-medium pb-1.5">
               Kas
             </th>
-            {program.days.map(d => (
+            {program.days.map((d, i) => (
               <th key={d.id} scope="col" title={d.name} className="font-medium pb-1.5 truncate">
-                {d.weekday !== null ? WEEKDAYS_SHORT[d.weekday] : '–'}
+                {i + 1}
               </th>
             ))}
             <th scope="col" className="w-[38px] text-right font-medium pb-1.5">

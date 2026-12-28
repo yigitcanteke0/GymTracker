@@ -4,72 +4,35 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { Check, ChevronRight, Play } from 'lucide-react'
 import type { ProgramDay } from '@/types'
-import { WEEKDAYS, WEEKDAYS_SHORT, formatTarget } from '@/lib/program'
+import { formatTarget } from '@/lib/program'
 import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
 
 interface ProgramStartCardProps {
   days: ProgramDay[]
-  initialDayId: string
-  weekday: number
-  /** Bu hafta yapılan program günleri. */
+  /** Sıradaki gün; takvimden bağımsız. */
+  nextDayId: string
+  /** Bu turda yapılan günler. */
   doneIds: string[]
 }
 
-/** Ana sayfa: bugünün program günü, içeriği ve tek dokunuşla başlatma. */
-export function ProgramStartCard({
-  days,
-  initialDayId,
-  weekday,
-  doneIds,
-}: ProgramStartCardProps) {
-  const [dayId, setDayId] = useState(initialDayId)
-  const day = days.find(d => d.id === dayId) ?? days[0]
-  const isToday = day.weekday === weekday
+/** Ana sayfa: sıradaki program günü, içeriği ve tek dokunuşla başlatma. */
+export function ProgramStartCard({ days, nextDayId, doneIds }: ProgramStartCardProps) {
+  const [picked, setPicked] = useState<string | null>(null)
+  const day = days.find(d => d.id === picked) ?? days.find(d => d.id === nextDayId) ?? days[0]
 
   return (
     <Card padding={14} className="flex flex-col gap-3">
-      <div className="flex gap-1.5">
-        {days.map(d => {
-          const on = d.id === day.id
-          const done = doneIds.includes(d.id)
-          return (
-            <button
-              key={d.id}
-              onClick={() => setDayId(d.id)}
-              aria-pressed={on}
-              aria-label={`${d.name}${done ? ', bu hafta yapıldı' : ''}`}
-              className={cn(
-                'relative flex-1 min-w-0 h-11 rounded-[12px] text-[12.5px] font-semibold transition-colors',
-                on
-                  ? 'bg-fg text-bg'
-                  : 'bg-surface-2 text-fg-secondary shadow-[inset_0_0_0_0.5px_var(--color-border)]'
-              )}
-            >
-              <span className="block truncate px-1">
-                {d.weekday !== null ? WEEKDAYS_SHORT[d.weekday] : d.name}
-              </span>
-              {done && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-success text-white flex items-center justify-center">
-                  <Check size={10} strokeWidth={3.5} />
-                </span>
-              )}
-            </button>
-          )
-        })}
-      </div>
-
       <div className="px-0.5">
-        <div className="flex items-baseline justify-between gap-3">
-          <h2 className="text-[19px] font-semibold text-fg tracking-[-0.015em]">{day.name}</h2>
-          <Link href="/program" className="shrink-0 text-[12.5px] font-semibold text-accent-300 py-2">
+        <p className="text-[13px] text-fg-tertiary">
+          {day.id === nextDayId ? 'Sıradaki antrenman' : 'Seçtiğin antrenman'}
+        </p>
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-[22px] font-semibold text-fg tracking-[-0.02em]">{day.name}</h2>
+          <Link href="/program" className="shrink-0 text-[13px] font-semibold text-accent-300 py-2">
             Programı düzenle
           </Link>
         </div>
-        <p className="text-[12.5px] text-fg-tertiary">
-          {isToday ? 'Bugün' : day.weekday !== null ? WEEKDAYS[day.weekday] : 'Sıradaki'}
-          {` · ${day.exercises.length} hareket`}
-        </p>
       </div>
 
       {day.exercises.length > 0 && (
@@ -80,19 +43,46 @@ export function ProgramStartCard({
           <Play size={17} fill="currentColor" /> {day.name} başlat
         </Link>
       )}
+
       <ul className="px-0.5 flex flex-col">
         {day.exercises.map(e => (
           <li key={e.id} className="flex items-baseline justify-between gap-3 py-[3px] text-[13.5px]">
             <span className="text-fg-secondary truncate">{e.name}</span>
-            <span className="text-fg-tertiary text-[12.5px] tnum shrink-0">
-              {formatTarget(e)}
-            </span>
+            <span className="text-fg-tertiary text-[12.5px] tnum shrink-0">{formatTarget(e)}</span>
           </li>
         ))}
       </ul>
+
+      <div>
+        <p className="px-0.5 mb-1.5 text-[13px] text-fg-tertiary">Başka bir gün yap</p>
+        <div className="grid grid-cols-3 gap-1.5">
+          {days.map(d => {
+            const on = d.id === day.id
+            const done = doneIds.includes(d.id)
+            return (
+              <button
+                key={d.id}
+                onClick={() => setPicked(d.id)}
+                aria-pressed={on}
+                aria-label={`${d.name}${done ? ', bu turda yapıldı' : ''}`}
+                className={cn(
+                  'min-w-0 h-11 px-2 rounded-[12px] text-[12.5px] font-semibold flex items-center justify-center gap-1 transition-colors',
+                  on
+                    ? 'bg-fg text-bg'
+                    : 'bg-surface-2 text-fg-secondary shadow-[inset_0_0_0_0.5px_var(--color-border)]'
+                )}
+              >
+                {done && <Check size={13} strokeWidth={3} className="text-success shrink-0" />}
+                <span className="truncate">{d.name}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
       <Link
         href="/workout/active"
-        className="h-9 flex items-center justify-center gap-1 text-[13px] font-semibold text-fg-tertiary"
+        className="h-10 flex items-center justify-center gap-1 text-[13px] font-semibold text-fg-tertiary"
       >
         Programsız antrenman <ChevronRight size={13} />
       </Link>

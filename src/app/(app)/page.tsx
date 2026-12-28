@@ -23,7 +23,7 @@ import { getOrAutoCloseActiveWorkout } from '@/lib/active-workout'
 import { ActiveWorkoutBanner } from '@/components/workout/active-workout-banner'
 import { PrefetchLink } from '@/components/ui/prefetch-link'
 import { ProgramStartCard } from '@/components/workout/program-start-card'
-import { istanbulWeekday, istanbulWeekStart, pickDay } from '@/lib/program'
+import { cycleState } from '@/lib/program'
 import type { Program } from '@/types'
 import { isDesktopRequest } from '@/lib/is-desktop'
 import { fetchTraining } from '@/lib/training'
@@ -47,7 +47,7 @@ export default async function DashboardPage() {
   // çalıştırılmamışsa fallback ile kolonsuz sürümü dener.
   const sevenDaysAgo = new Date(Date.now() - 7 * 86400000).toISOString()
   const desktop = await isDesktopRequest()
-  const [activeWorkout, recentResult, weekSets, programResult, training] = await Promise.all([
+  const [activeWorkout, recentResult, weekSets, programResult, programLog, training] = await Promise.all([
     getOrAutoCloseActiveWorkout(supabase, user.id),
     supabase
       .from('workouts')
@@ -65,26 +65,33 @@ export default async function DashboardPage() {
         supabase
           .from('workout_sets')
           .select('weight_kg, weight_unit, reps, workout:workouts!inner(started_at, user_id)')
+          .neq('set_type', 'warmup')
           .gte('workout.started_at', sevenDaysAgo),
       () =>
         supabase
           .from('workout_sets')
           .select('weight_kg, reps, workout:workouts!inner(started_at, user_id)')
+          .neq('set_type', 'warmup')
           .gte('workout.started_at', sevenDaysAgo)
     ),
     supabase.from('programs').select('*').eq('is_active', true).maybeSingle(),
+    supabase
+      .from('workouts')
+      .select('program_day_id')
+      .not('program_day_id', 'is', null)
+      .not('finished_at', 'is', null)
+      .order('started_at', { ascending: false })
+      .limit(60),
     desktop ? fetchTraining(supabase) : null,
   ])
 
   const recentRaw = recentResult.data
 
   const program = programResult.data as Program | null
-  const weekday = istanbulWeekday()
-  const weekStart = istanbulWeekStart()
-  const doneDayIds = (recentRaw ?? [])
-    .filter(w => w.program_day_id && new Date(w.started_at).getTime() >= weekStart)
-    .map(w => w.program_day_id as string)
-  const programDay = program ? pickDay(program.days, weekday, new Set(doneDayIds)) : null
+  const cycle = cycleState(
+    program?.days ?? [],
+    (programLog.data ?? []).map(w => w.program_day_id as string).reverse()
+  )
 
   // Aktif set sayısı + recent set sayıları → tek istek olarak paralel batch
   const recentIds = recentRaw?.map(w => w.id) ?? []
@@ -96,6 +103,7 @@ export default async function DashboardPage() {
     ? await supabase
         .from('workout_sets')
         .select('workout_id')
+        .neq('set_type', 'warmup')
         .in('workout_id', idsToCount)
     : { data: null }
 
@@ -166,8 +174,7 @@ export default async function DashboardPage() {
           now={now.getTime()}
           data={training}
           program={program}
-          weekday={weekday}
-          doneDayIds={doneDayIds}
+          cycle={cycle}
           active={activeWorkout}
         />
       </div>
@@ -259,12 +266,11 @@ export default async function DashboardPage() {
           startedAt={activeWorkout.started_at}
           setCount={activeSetCount}
         />
-      ) : program && programDay ? (
+      ) : program && cycle.nextId ? (
         <ProgramStartCard
           days={program.days}
-          initialDayId={programDay.id}
-          weekday={weekday}
-          doneIds={doneDayIds}
+          nextDayId={cycle.nextId}
+          doneIds={cycle.doneIds}
         />
       ) : (
         <Link

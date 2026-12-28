@@ -8,7 +8,8 @@ import type {
 } from '@/types'
 import type { PreviousSet } from '@/lib/last-performance'
 
-export const WEEKDAYS = [
+/** Yalnızca yapıştırılan metindeki gün başlıklarını tanımak için. */
+const WEEKDAYS = [
   'Pazartesi',
   'Salı',
   'Çarşamba',
@@ -17,7 +18,6 @@ export const WEEKDAYS = [
   'Cumartesi',
   'Pazar',
 ]
-export const WEEKDAYS_SHORT = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz']
 
 export const DEFAULT_REST = 90
 
@@ -41,7 +41,7 @@ export function formatTarget(t: ProgramTarget): string {
   return [`${t.sets}×${formatReps(t)}`, formatRir(t)].filter(Boolean).join(' · ')
 }
 
-// ── Gün seçimi ──────────────────────────────────────────────────────
+// ── Döngü ──────────────────────────────────────────────────────
 /** İstanbul saatine göre haftanın günü (0 = Pazartesi). Sunucu UTC çalışır. */
 export function istanbulWeekday(d = new Date()): number {
   const s = new Intl.DateTimeFormat('en-US', {
@@ -59,20 +59,43 @@ export function istanbulWeekStart(now = Date.now()): number {
   return localMidnight - istanbulWeekday(new Date(now)) * day - offset
 }
 
-/** Bugünün günü; bugün boşsa veya yapıldıysa sıradaki gün. */
-export function pickDay(
+/**
+ * Program takvime değil sıraya bağlıdır: sıradaki gün, son yapılandan sonra
+ * gelen ve bu turda henüz yapılmamış ilk gündür. Ara verilen günler sırayı
+ * bozmaz; son güne gelince tur kapanır ve baştan başlanır.
+ *
+ * @param history Yapılan program günlerinin id'leri, eskiden yeniye.
+ */
+export function cycleState(
   days: ProgramDay[],
-  weekday: number,
-  doneIds: Set<string>
-): ProgramDay | null {
-  if (days.length === 0) return null
-  const scheduled = days.filter(d => d.weekday !== null)
-  if (scheduled.length === 0) return days.find(d => !doneIds.has(d.id)) ?? days[0]
-  const distance = (d: ProgramDay) => {
-    const n = (d.weekday! - weekday + 7) % 7
-    return n === 0 && doneIds.has(d.id) ? 7 : n
+  history: string[]
+): { nextId: string | null; doneIds: string[] } {
+  const done = new Set<number>()
+  let next = 0
+  let closed = false
+  for (const id of history) {
+    const i = days.findIndex(d => d.id === id)
+    if (i === -1) continue // silinmiş gün
+    if (closed || done.has(i)) done.clear()
+    done.add(i)
+    const after = days.findIndex((_, k) => k > i && !done.has(k))
+    closed = after === -1
+    next = closed ? 0 : after
   }
-  return [...scheduled].sort((a, b) => distance(a) - distance(b))[0]
+  return {
+    nextId: days[next]?.id ?? null,
+    doneIds: closed ? [] : [...done].map(i => days[i].id),
+  }
+}
+
+/** Günü bir sıra öne / arkaya alır. */
+export function moveDay(days: ProgramDay[], id: string, delta: -1 | 1): ProgramDay[] {
+  const i = days.findIndex(d => d.id === id)
+  const to = i + delta
+  if (i === -1 || to < 0 || to >= days.length) return days
+  const out = [...days]
+  ;[out[i], out[to]] = [out[to], out[i]]
+  return out
 }
 
 // ── Antrenmana dönüştürme ───────────────────────────────────────────
@@ -97,21 +120,41 @@ function plannedSet(
   }
 }
 
+/** Çalışma ağırlığından önerilen ısınma basamakları (oran, tekrar). */
+function warmupScheme(n: number): [number, number][] {
+  if (n === 1) return [[0.6, 8]]
+  if (n === 2) return [[0.5, 10], [0.7, 6]]
+  return Array.from({ length: n }, (_, i) => [
+    0.4 + (0.4 * i) / (n - 1),
+    Math.round(10 - (5 * i) / (n - 1)),
+  ])
+}
+
+export const isWarmup = (s: Pick<ActiveSet, 'set_type'>) => s.set_type === 'warmup'
+
 export function planBlock(
   target: ProgramTarget,
   order: number,
   exercise: Exercise,
   prev?: PreviousSet[]
 ): ActiveExercise {
-  return {
-    exercise,
-    exercise_order: order,
-    target,
-    warmups_done: 0,
-    sets: Array.from({ length: target.sets }, (_, i) =>
-      plannedSet(target, order, i + 1, exercise, prev)
-    ),
-  }
+  const w = target.warmup_sets
+  const working = Array.from({ length: target.sets }, (_, i) => ({
+    ...plannedSet(target, order, i + 1, exercise, prev),
+    set_number: w + i + 1,
+  }))
+  const base = working[0]
+  const round = base?.weight_unit === 'lbs' ? 5 : 2.5
+  const warmups = base
+    ? warmupScheme(w).slice(0, w).map(([ratio, reps], i) => ({
+        ...base,
+        set_number: i + 1,
+        set_type: 'warmup' as const,
+        weight_kg: Math.round((base.weight_kg * ratio) / round) * round,
+        reps,
+      }))
+    : []
+  return { exercise, exercise_order: order, target, sets: [...warmups, ...working] }
 }
 
 export function toTarget(e: ProgramExercise): ProgramTarget {
@@ -158,13 +201,16 @@ export function mergePlan(
     }
     const target = p.target!
     const have = new Set(d.sets.map(s => s.set_number))
-    const missing = planBlock(target, p.exercise_order, d.exercise, prevMap[d.exercise.id])
+    const working = d.sets.filter(s => !isWarmup(s)).length
+    const rest = planBlock(target, p.exercise_order, d.exercise, prevMap[d.exercise.id])
       .sets.filter(s => !have.has(s.set_number))
-      .slice(0, Math.max(0, target.sets - d.sets.length))
+    const missing = [
+      ...(working === 0 ? rest.filter(isWarmup) : []),
+      ...rest.filter(s => !isWarmup(s)).slice(0, Math.max(0, target.sets - working)),
+    ]
     byOrder.set(p.exercise_order, {
       ...d,
       target,
-      warmups_done: target.warmup_sets,
       sets: [...d.sets, ...missing].sort((a, b) => a.set_number - b.set_number),
     })
   }
@@ -212,10 +258,6 @@ export function moveItem(
   })
 }
 
-export function sortDays(days: ProgramDay[]): ProgramDay[] {
-  return [...days].sort((a, b) => (a.weekday ?? 7) - (b.weekday ?? 7))
-}
-
 export function cloneDay(d: ProgramDay): ProgramDay {
   return { ...d, id: newId(), exercises: d.exercises.map(e => ({ ...e, id: newId() })) }
 }
@@ -235,7 +277,7 @@ export function programToText(p: { name: string; days: ProgramDay[] }): string {
     `${name}: ${e.sets}x${formatReps(e)}` +
     (formatRir(e) ? `, ${formatRir(e)}` : '') +
     (e.warmup_sets ? ` (${e.warmup_sets} ısınma)` : '')
-  const blocks = p.days.map(d => {
+  const blocks = p.days.map((d, n) => {
     const rows: string[] = []
     for (let i = 0; i < d.exercises.length; i++) {
       const e = d.exercises[i]
@@ -250,15 +292,26 @@ export function programToText(p: { name: string; days: ProgramDay[] }): string {
       const label = names.length > 1 ? `${names.join(' / ')} (Super Set)` : names[0]
       rows.push(`${rows.length + 1}. ${line(e, label)}`)
     }
-    const head = d.weekday !== null ? `${WEEKDAYS[d.weekday]}: ${d.name}` : `${d.name}:`
-    return `${head}\n${rows.join('\n')}`
+    return `${n + 1}. Gün: ${d.name}\n${rows.join('\n')}`
   })
   return [p.name, ...blocks].join('\n\n')
 }
 
 // ── Akış ────────────────────────────────────────────────────────────
-const isDone = (b: ActiveExercise) => b.sets.every(s => s.completed)
-const doneCount = (b: ActiveExercise) => b.sets.filter(s => s.completed).length
+/** Isınmalar atlanabilir; hareketin bitmesi çalışma setlerine bakar. */
+export const isDone = (b: ActiveExercise) => b.sets.every(s => s.completed || isWarmup(s))
+export const doneCount = (b: ActiveExercise) =>
+  b.sets.filter(s => s.completed && !isWarmup(s)).length
+
+/** Sıradaki setin dizini; hareket bittiyse -1. Çalışma setine geçilince kalan ısınma düşer. */
+export function nextSetIdx(b: ActiveExercise): number {
+  if (isDone(b)) return -1
+  if (doneCount(b) === 0) {
+    const w = b.sets.findIndex(s => isWarmup(s) && !s.completed)
+    if (w !== -1) return w
+  }
+  return b.sets.findIndex(s => !isWarmup(s) && !s.completed)
+}
 
 /**
  * Bir set tamamlandıktan SONRAKİ duruma bakıp sıradaki bloğu ve dinlenme
@@ -297,7 +350,7 @@ export function nextStep(
 
 /** İlk tamamlanmamış blok; yarım kalan varsa öncelikli. */
 export function resumeBlock(blocks: ActiveExercise[]): number {
-  const half = blocks.findIndex(b => !isDone(b) && doneCount(b) > 0)
+  const half = blocks.findIndex(b => !isDone(b) && b.sets.some(s => s.completed))
   if (half !== -1) return half
   const open = blocks.findIndex(b => !isDone(b))
   return open !== -1 ? open : Math.max(0, blocks.length - 1)
@@ -313,10 +366,13 @@ export function carryWeight(
   prev?: PreviousSet[]
 ): ActiveSet[] {
   const from = sets[idx]
+  if (isWarmup(from)) return sets
+  // prev yalnızca çalışma setlerini içerir
+  const nth = (i: number) => sets.slice(0, i).filter(s => !isWarmup(s)).length
   return sets.map((s, j) => {
-    if (j <= idx || s.completed) return s
-    const a = prev?.[idx]
-    const b = prev?.[j]
+    if (j <= idx || s.completed || isWarmup(s)) return s
+    const a = prev?.[nth(idx)]
+    const b = prev?.[nth(j)]
     const diff =
       a && b && a.weight_unit === from.weight_unit && b.weight_unit === from.weight_unit
         ? b.weight_kg - a.weight_kg
@@ -335,7 +391,7 @@ export interface ParsedExercise extends ProgramTarget {
 }
 export interface ParsedProgram {
   name: string
-  days: { name: string; weekday: number | null; exercises: ParsedExercise[] }[]
+  days: { name: string; exercises: ParsedExercise[] }[]
 }
 
 const SETS_RE = /(\d+)\s*[x×*]\s*(\d+)(?:\s*[-–—]\s*(\d+))?/i
@@ -389,11 +445,11 @@ export function parseProgramText(text: string): ParsedProgram {
     if (!line) continue
     const items = parseItem(line)
     if (items) {
-      if (days.length === 0) days.push({ name: 'Gün 1', weekday: null, exercises: [] })
+      if (days.length === 0) days.push({ name: 'Gün 1', exercises: [] })
       days[days.length - 1].exercises.push(...items)
       continue
     }
-    const [head, ...tail] = line.split(/\s*[:–—]\s*|\s+-\s+/)
+    const [head] = line.split(/\s*[:–—]\s*|\s+-\s+/)
     const weekday = WEEKDAYS.findIndex(
       w => w.toLocaleLowerCase('tr') === head.trim().toLocaleLowerCase('tr')
     )
@@ -402,10 +458,10 @@ export function parseProgramText(text: string): ParsedProgram {
       title = line
       continue
     }
-    const label = tail.join(' ').trim()
+    const label = line.slice(head.length).replace(/^[\s:–—-]+/, '').trim()
+    const numbered = /^(?:gün|gun|day)\s*\d+$|^\d+\.?\s*(?:gün|gun|day)$/i.test(head.trim())
     days.push({
-      name: weekday !== -1 ? label || WEEKDAYS[weekday] : line.replace(/:$/, ''),
-      weekday: weekday === -1 ? null : weekday,
+      name: (weekday !== -1 || numbered ? label || head.trim() : '') || line.replace(/:$/, ''),
       exercises: [],
     })
   }
@@ -472,7 +528,6 @@ export function parsedToDays(
   return parsed.days.map(d => ({
     id: newId(),
     name: d.name,
-    weekday: d.weekday,
     exercises: d.exercises.map(({ name, ...target }) => {
       const ex = resolve(name)
       return { ...target, id: newId(), exercise_id: ex.id, name: ex.name }

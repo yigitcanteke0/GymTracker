@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { Check, Play } from 'lucide-react'
 import type { Program, ProgramDay } from '@/types'
-import { WEEKDAYS, estimateMinutes, formatTarget } from '@/lib/program'
+import { estimateMinutes, formatReps, formatTarget } from '@/lib/program'
 import { nf, setVolume, weeklyBuckets, type TrainingData } from '@/lib/training'
 import { formatMinutes, formatShortDate, cn } from '@/lib/utils'
 import { WeeklyChart } from './weekly-chart'
@@ -13,8 +13,7 @@ interface DashboardProps {
   now: number
   data: TrainingData
   program: Program | null
-  weekday: number
-  doneDayIds: string[]
+  cycle: { nextId: string | null; doneIds: string[] }
   active: { name: string | null } | null
 }
 
@@ -24,8 +23,7 @@ export function DesktopDashboard({
   now,
   data,
   program,
-  weekday,
-  doneDayIds,
+  cycle,
   active,
 }: DashboardProps) {
   const weeks = weeklyBuckets(data, 12, now)
@@ -76,8 +74,7 @@ export function DesktopDashboard({
         <div>
           <h1 className="text-[26px] font-semibold tracking-[-0.02em]">{hello}</h1>
           <p className="text-[14.5px] text-fg-tertiary tnum">
-            Bu hafta {thisWeek.workouts} antrenman, {thisWeek.sets}
-            {planned ? `/${planned}` : ''} set, {nf(thisWeek.tons)} ton.
+            Bu hafta {thisWeek.workouts} antrenman, {thisWeek.sets} set, {nf(thisWeek.tons)} ton.
           </p>
         </div>
         <Link
@@ -90,14 +87,17 @@ export function DesktopDashboard({
       </header>
 
       {program ? (
-        <section aria-label="Bu haftanın programı" className="grid grid-cols-7 gap-2.5">
-          {WEEKDAYS.map((label, i) => (
-            <WeekColumn
-              key={label}
-              label={label}
-              today={i === weekday}
-              days={program.days.filter(d => d.weekday === i)}
-              doneIds={doneDayIds}
+        <section
+          aria-label="Program sırası"
+          className="grid gap-2.5 grid-cols-[repeat(auto-fit,minmax(158px,1fr))]"
+        >
+          {program.days.map((d, i) => (
+            <DayColumn
+              key={d.id}
+              day={d}
+              order={i + 1}
+              next={d.id === cycle.nextId}
+              done={cycle.doneIds.includes(d.id)}
               canStart={!active}
             />
           ))}
@@ -105,7 +105,7 @@ export function DesktopDashboard({
       ) : (
         <section className={cn(panel, 'flex items-center justify-between gap-6')}>
           <p className="text-[14.5px] text-fg-secondary">
-            Aktif programın yok. Bir program eklersen haftan burada gün gün görünür.
+            Aktif programın yok. Bir program eklersen günlerin burada sırayla görünür.
           </p>
           <Link
             href="/program"
@@ -123,7 +123,7 @@ export function DesktopDashboard({
         <section className={panel}>
           <h2 className="text-[16px] font-semibold tracking-[-0.01em]">Kas grupları, bu hafta</h2>
           <p className="text-[13px] text-fg-tertiary mb-4">
-            {planned ? 'Yapılan set / programdaki set' : 'Yapılan set'}
+            {planned ? 'Yapılan set / programın bir turundaki set' : 'Yapılan set'}
           </p>
           {muscles.length === 0 ? (
             <p className="text-[14px] text-fg-tertiary">Bu hafta henüz set yok.</p>
@@ -199,76 +199,64 @@ export function DesktopDashboard({
   )
 }
 
-function WeekColumn({
-  label,
-  today,
-  days,
-  doneIds,
+function DayColumn({
+  day,
+  order,
+  next,
+  done,
   canStart,
 }: {
-  label: string
-  today: boolean
-  days: ProgramDay[]
-  doneIds: string[]
+  day: ProgramDay
+  order: number
+  next: boolean
+  done: boolean
   canStart: boolean
 }) {
+  const startable = canStart && day.exercises.length > 0
   return (
     <div
       className={cn(
         'rounded-[16px] p-3.5 flex flex-col min-h-[236px]',
-        today
-          ? 'bg-accent-600'
-          : 'bg-surface shadow-[inset_0_0_0_0.5px_var(--color-border)]'
+        next ? 'bg-accent-600' : 'bg-surface shadow-[inset_0_0_0_0.5px_var(--color-border)]'
       )}
     >
-      <p className={cn('text-[13px]', today ? 'text-white/80' : 'text-fg-tertiary')}>
-        {label}
-        {today && ', bugün'}
+      <p className={cn('text-[13px]', next ? 'text-white/80' : 'text-fg-tertiary')}>
+        {next ? 'Sıradaki' : `${order}. gün`}
       </p>
-      {days.length === 0 && (
-        <p className={cn('mt-1 text-[14px]', today ? 'text-white/80' : 'text-fg-tertiary')}>
-          Dinlenme
-        </p>
-      )}
-      {days.map(d => {
-        const done = doneIds.includes(d.id)
-        return (
-          <div key={d.id} className="flex-1 flex flex-col">
-            <h2 className="mt-0.5 text-[16px] font-semibold tracking-[-0.01em] flex items-center gap-1.5">
-              <span className="min-w-0">{d.name}</span>
-              {done && (
-                <span className="w-[18px] h-[18px] shrink-0 rounded-full bg-success flex items-center justify-center">
-                  <Check size={11} strokeWidth={3.5} aria-label="Yapıldı" />
-                </span>
-              )}
-            </h2>
-            <ul className="mt-2 flex flex-col gap-1.5">
-              {d.exercises.map(e => (
-                <li key={e.id} className="text-[12.5px] leading-snug" title={formatTarget(e)}>
-                  <span className={today ? 'text-white' : 'text-fg-secondary'}>{e.name}</span>{' '}
-                  <span className={cn('tnum whitespace-nowrap', today ? 'text-white/75' : 'text-fg-tertiary')}>
-                    {e.sets}×{e.reps_min === e.reps_max ? e.reps_max : `${e.reps_min}-${e.reps_max}`}
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-auto pt-3">
-              {today && !done && canStart ? (
-                <Link
-                  href={`/workout/active?day=${d.id}`}
-                  className="h-9 rounded-[10px] bg-white text-accent-700 text-[13.5px] font-semibold flex items-center justify-center gap-1.5"
-                >
-                  <Play size={13} fill="currentColor" /> Başlat
-                </Link>
-              ) : (
-                <p className={cn('text-[12px] tnum', today ? 'text-white/75' : 'text-fg-tertiary')}>
-                  ~{estimateMinutes(d)} dk
-                </p>
-              )}
-            </div>
-          </div>
-        )
-      })}
+      <h2 className="mt-0.5 text-[16px] font-semibold tracking-[-0.01em] flex items-center gap-1.5">
+        <span className="min-w-0">{day.name}</span>
+        {done && (
+          <span className="w-[18px] h-[18px] shrink-0 rounded-full bg-success flex items-center justify-center">
+            <Check size={11} strokeWidth={3.5} aria-label="Bu turda yapıldı" />
+          </span>
+        )}
+      </h2>
+      <ul className="mt-2 mb-3 flex flex-col gap-1.5">
+        {day.exercises.map(e => (
+          <li key={e.id} className="text-[12.5px] leading-snug" title={formatTarget(e)}>
+            <span className={next ? 'text-white' : 'text-fg-secondary'}>{e.name}</span>{' '}
+            <span className={cn('tnum whitespace-nowrap', next ? 'text-white/75' : 'text-fg-tertiary')}>
+              {e.sets}×{formatReps(e)}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <div className="mt-auto flex items-center justify-between gap-2 min-h-9">
+        <span className={cn('text-[12px] tnum', next ? 'text-white/75' : 'text-fg-tertiary')}>
+          ~{estimateMinutes(day)} dk
+        </span>
+        {startable && (
+          <Link
+            href={`/workout/active?day=${day.id}`}
+            className={cn(
+              'h-9 px-3 rounded-[10px] text-[13px] font-semibold inline-flex items-center gap-1.5',
+              next ? 'bg-white text-accent-700' : 'text-fg-tertiary hover:text-fg hover:bg-surface-3'
+            )}
+          >
+            <Play size={12} fill="currentColor" /> Başlat
+          </Link>
+        )}
+      </div>
     </div>
   )
 }
