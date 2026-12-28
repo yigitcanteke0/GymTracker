@@ -481,3 +481,18 @@ export async function logout(): Promise<string | null> {
 }
 
 export const dismissRejected = () => set({ rejected: false })
+
+/** En az `seconds` daha geçerli oturum anahtarı; alınamazsa null. */
+export async function accessToken(seconds: number): Promise<string | null> {
+  const { data } = await supabase.auth.getSession()
+  let session = data.session
+  if (session && (session.expires_at ?? 0) - Date.now() / 1000 < seconds) {
+    session = (await supabase.auth.refreshSession()).data.session
+  }
+  return session?.access_token ?? null
+}
+
+/** Bu cihaz için bekleyen dinlenme bildirimini iptal eder. */
+export async function disarmRestAlert(deviceId: string) {
+  await supabase.from('rest_alerts').update({ token: null }).eq('device_id', deviceId)
+}

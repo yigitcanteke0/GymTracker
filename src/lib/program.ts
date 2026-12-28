@@ -19,7 +19,7 @@ const WEEKDAYS = [
   'Pazar',
 ]
 
-export const DEFAULT_REST = 90
+export const DEFAULT_REST = 120
 
 export const newId = () => crypto.randomUUID()
 

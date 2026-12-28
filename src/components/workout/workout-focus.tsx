@@ -1,6 +1,6 @@
 'use client'
 
-import { ArrowLeftRight, Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
+import { ArrowLeftRight, Bell, Check, ChevronLeft, ChevronRight, Plus } from 'lucide-react'
 import type { ActiveExercise, ActiveSet } from '@/types'
 import type { PreviousSet } from '@/lib/last-performance'
 import { formatReps, formatRir, formatTarget, isDone, isWarmup, doneCount } from '@/lib/program'
@@ -168,19 +168,38 @@ function QuietButton({ onClick, children }: { onClick: () => void; children: Rea
 }
 
 // ── Dinlenme ──────────────────────────────────────────────────────────
-export function RestBar({ remain, onSkip }: { remain: number; onSkip: () => void }) {
+export function RestBar({
+  remain,
+  onSkip,
+  onEnableAlerts,
+}: {
+  remain: number
+  onSkip: () => void
+  /** Bildirim izni henüz verilmediyse. */
+  onEnableAlerts?: () => void
+}) {
   return (
-    <div className="h-11 pl-4 pr-1 rounded-[14px] bg-accent-600 text-white flex items-center justify-between">
-      <span className="text-[15px] font-semibold tnum" role="timer">
-        Dinlen {clock(remain)}
-      </span>
-      <button
-        onClick={onSkip}
-        aria-label="Dinlenmeyi atla"
-        className="h-9 px-4 rounded-[11px] text-[14px] font-semibold active:bg-black/20"
-      >
-        Atla
-      </button>
+    <div className="rounded-[14px] bg-accent-600 text-white">
+      <div className="h-11 pl-4 pr-1 flex items-center justify-between">
+        <span className="text-[15px] font-semibold tnum" role="timer">
+          Dinlen {clock(remain)}
+        </span>
+        <button
+          onClick={onSkip}
+          aria-label="Dinlenmeyi atla"
+          className="h-9 px-4 rounded-[11px] text-[14px] font-semibold active:bg-black/20"
+        >
+          Atla
+        </button>
+      </div>
+      {onEnableAlerts && (
+        <button
+          onClick={onEnableAlerts}
+          className="w-full h-11 px-4 border-t border-white/15 flex items-center gap-2 text-left text-[14px] font-medium active:bg-black/20 rounded-b-[14px]"
+        >
+          <Bell size={15} className="shrink-0" /> Uygulama kapalıyken de haber ver
+        </button>
+      )}
     </div>
   )
 }

@@ -3,9 +3,11 @@
 import { useEffect } from 'react'
 import { usePathname } from 'next/navigation'
 import { useDesktop } from '@/hooks/use-desktop'
+import { useWakeLock } from '@/hooks/use-wake-lock'
+import { useRestKeeper } from '@/lib/rest'
 import { useScrollMemory } from '@/lib/nav'
 import { boot, refresh, useData, useStore } from '@/lib/store'
-import { trainingOf } from '@/lib/store/select'
+import { activeWorkoutOf, trainingOf } from '@/lib/store/select'
 import { DesktopSidebar } from '@/components/desktop/sidebar'
 import { BottomNav } from '@/components/ui/bottom-nav'
 import { Button } from '@/components/ui/button'
@@ -42,6 +44,9 @@ export function AppShell() {
 }
 
 function Screens({ pathname }: { pathname: string }) {
+  const data = useData()
+  useRestKeeper()
+  useWakeLock(pathname === '/workout/active' || !!activeWorkoutOf(data))
   if (pathname === '/workout/active') return <ActiveWorkoutView />
   return (
     <>

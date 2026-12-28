@@ -21,6 +21,7 @@ import {
   planBlock,
   resumeBlock,
 } from '@/lib/program'
+import { enableRestAlerts, startRest, stopRest, useCanAskAlerts, useRestRemain } from '@/lib/rest'
 import { useOnline } from '@/hooks/use-online'
 import { ExercisePicker } from '@/components/workout/exercise-picker'
 import {
@@ -29,6 +30,7 @@ import {
   PrimaryButton,
   RestBar,
   WorkoutOutline,
+  setLabel,
 } from '@/components/workout/workout-focus'
 import { Sheet } from '@/components/ui/sheet'
 import { Button } from '@/components/ui/button'
@@ -56,8 +58,8 @@ export function ActiveWorkoutView() {
   const [replaceIdx, setReplaceIdx] = useState<number | null>(null)
 
   const [elapsed, setElapsed] = useState(0)
-  const [resting, setResting] = useState(false)
-  const [restRemain, setRestRemain] = useState(0)
+  const restRemain = useRestRemain()
+  const canAskAlerts = useCanAskAlerts()
   const [showOutline, setShowOutline] = useState(false)
 
   /** Seti (gerekirse antrenmanla birlikte) kaydeder, kaydın kimliğini döner. */
@@ -232,20 +234,6 @@ export function ActiveWorkoutView() {
     const id = setInterval(tick, 1000)
     return () => clearInterval(id)
   }, [bootstrapped])
-
-  useEffect(() => {
-    if (!resting) return
-    const id = setInterval(() => {
-      setRestRemain(r => {
-        if (r <= 1) {
-          setResting(false)
-          return 0
-        }
-        return r - 1
-      })
-    }, 1000)
-    return () => clearInterval(id)
-  }, [resting])
 
   // ── Tamamlanmamış setler ve hedefler için yerel taslak
   useEffect(() => {
@@ -450,8 +438,14 @@ export function ActiveWorkoutView() {
         navigator.vibrate?.(20)
       }
       const rest = warm ? false : step ? step.rest : true
-      setRestRemain(rest ? activeBlockData.target?.rest_sec ?? DEFAULT_REST : 0)
-      setResting(rest)
+      if (rest) {
+        const next = markDone(exercises)[step?.block ?? activeBlock]
+        const idx = nextSetIdx(next)
+        startRest(
+          activeBlockData.target?.rest_sec ?? DEFAULT_REST,
+          idx >= 0 ? `Sırada ${next.exercise.name}, ${setLabel(next.sets, idx)}` : ''
+        )
+      } else stopRest()
     }
     setActiveSetOverride(null)
 
@@ -475,6 +469,7 @@ export function ActiveWorkoutView() {
   /** Hiç set tamamlanmadıysa taslağı ve varsa boş kaydı siler. */
   const discardIfEmpty = () => {
     if (completedTotal > 0) return false
+    stopRest()
     closedRef.current = true
     clearSnapshot()
     if (workoutIdRef.current) {
@@ -496,6 +491,7 @@ export function ActiveWorkoutView() {
     }
     closedRef.current = true
     clearSnapshot()
+    stopRest()
     write({
       table: 'workouts',
       kind: 'update',
@@ -637,13 +633,11 @@ export function ActiveWorkoutView() {
           </main>
 
           <div className="sticky bottom-0 z-10 bg-bg border-t border-border px-4 pt-3 flex flex-col gap-2 pb-[calc(env(safe-area-inset-bottom,0px)+0.75rem)]">
-            {resting && (
+            {restRemain !== null && (
               <RestBar
                 remain={restRemain}
-                onSkip={() => {
-                  setResting(false)
-                  setRestRemain(0)
-                }}
+                onSkip={stopRest}
+                onEnableAlerts={canAskAlerts ? enableRestAlerts : undefined}
               />
             )}
             {activeSetIdx >= 0 ? (

@@ -58,7 +58,13 @@ async function updateShell() {
 
 self.addEventListener('install', event => {
   self.skipWaiting()
-  event.waitUntil(updateShell())
+  event.waitUntil(
+    updateShell().then(async changed => {
+      if (!changed) return
+      const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      for (const page of pages) page.postMessage('updated')
+    })
+  )
 })
 
 self.addEventListener('activate', event => {
@@ -106,4 +112,31 @@ self.addEventListener('fetch', event => {
       })()
     )
   }
+})
+
+// Dinlenme bitti (src/app/api/rest). iOS her itişte bildirim gösterilmesini şart koşar.
+self.addEventListener('push', event => {
+  let text = ''
+  try {
+    text = event.data?.json().text ?? ''
+  } catch {}
+  event.waitUntil(
+    self.registration.showNotification('Dinlenme bitti', {
+      body: text,
+      tag: 'rest',
+      renotify: true,
+      icon: '/icon1',
+    })
+  )
+})
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close()
+  event.waitUntil(
+    (async () => {
+      const [page] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      if (page) await page.focus()
+      else await self.clients.openWindow('/workout/active')
+    })()
+  )
 })
